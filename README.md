@@ -57,6 +57,16 @@ python -m src.mcp_server
 
 For automated **weekly drift alerts across 10–200 client URLs or `/sitemap.xml` trees** connected to Slack, Email, or n8n (`n8n_weekly_ai_drift_monitor.json` included in repo), run on **[Apify Store (`@aurelia-labs/ai-readiness-drift-monitor`)](https://apify.com/aurelia-labs/ai-readiness-drift-monitor)** with `"crawlSitemapUrls": true` and `"maxSitemapUrls": 50`.
 
+## Try it on Glama
+
+<a href="https://glama.ai/mcp/servers/tuan10208-prog/ai-readiness-drift-monitor">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/tuan10208-prog/ai-readiness-drift-monitor/badge" alt="AI-Readiness Drift Monitor MCP server" />
+</a>
+
+Before installing locally, you can visit the [Glama MCP Server listing](https://glama.ai/mcp/servers/tuan10208-prog/ai-readiness-drift-monitor) to:
+- Browse the server's `audit_ai_readiness` tool schema and inspect its quality score
+- Test the server online directly using the [MCP Inspector](https://glama.ai/mcp/inspector)
+
 ## Honest Scope & Compliance Guarantees
 - **AI-Readiness Only (Raw Non-JS HTML View):** Evaluates exact raw HTML and HTTP headers ingested by non-JS AI crawlers. Does not claim browser-rendered WCAG contrast/focus auditing.
 - **Zero Anti-Bot / CAPTCHA Bypass:** Strictly respects WAF/403/429/CAPTCHA walls (`status: "blocked_by_waf_or_captcha"` with `$0` event charge).
