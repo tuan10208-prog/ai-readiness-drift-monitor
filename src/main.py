@@ -293,9 +293,21 @@ async def _run_actor_session(
     log = getattr(actor_obj, "log", None)
 
     kvs = await actor_obj.open_key_value_store(name="ai-readiness-snapshots")
+    # Events whose budget cannot cover another charge. `event_charge_limit_reached` is per event:
+    # it means "no further <event>" - NOT "the whole budget is gone". Pages that need no further
+    # charge (e.g. pages 2-10 of an already-paid domain) are still audited and delivered.
+    exhausted_events: set[str] = set()
     stop_due_to_limit = False
 
+    def _warn(message: str) -> None:
+        if log and hasattr(log, "warning"):
+            log.warning(message)
+
     for domain_key, domain_urls in grouped_urls.items():
+        if charging_enabled and "domain_audited" in exhausted_events:
+            _warn(f"domain_audited budget exhausted; skipping {domain_key} and remaining domains.")
+            break
+
         domain_charged = False
         audited_pages_in_domain = 0
 
@@ -318,16 +330,19 @@ async def _run_actor_session(
                 elif audited_pages_in_domain >= 11 and page_audited_enabled:
                     event_to_charge = "page_audited"
 
-                limit_reached = False
                 if event_to_charge is not None and charging_enabled:
+                    if event_to_charge in exhausted_events:
+                        _warn(f"{event_to_charge} budget exhausted before {raw_url}; stopping run.")
+                        stop_due_to_limit = True
+                        break
                     # Charge before push_data so exhausted user limits stop without unbilled output.
                     charge_res = await actor_obj.charge(event_name=event_to_charge, count=1)
                     charged_count, limit_reached = _parse_charge_result(charge_res)
+                    if limit_reached:
+                        exhausted_events.add(event_to_charge)
                     if charged_count == 0:
-                        if log and hasattr(log, "warning"):
-                            log.warning(
-                                f"Charge limit reached before pushing {raw_url} ({event_to_charge}); stopping run."
-                            )
+                        exhausted_events.add(event_to_charge)
+                        _warn(f"Charge limit reached before pushing {raw_url} ({event_to_charge}); stopping run.")
                         stop_due_to_limit = True
                         break
 
@@ -345,20 +360,11 @@ async def _run_actor_session(
                     },
                 )
                 await actor_obj.push_data(res)
-
-                if limit_reached:
-                    if log and hasattr(log, "warning"):
-                        log.warning(
-                            f"Event charge limit reached after {event_to_charge} for {domain_key}; stopping run."
-                        )
-                    stop_due_to_limit = True
-                    break
             else:
                 await actor_obj.push_data(res)
 
         if stop_due_to_limit:
             break
-
 
 async def run_apify_actor(
     *,

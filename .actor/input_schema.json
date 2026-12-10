@@ -10,6 +10,12 @@
       "editor": "stringList",
       "prefill": ["https://docs.python.org"]
     },
+    "competitorUrls": {
+      "title": "Competitor URLs or Root Domains (optional)",
+      "type": "array",
+      "description": "Optional competitor URLs or root domains to benchmark alongside your own. Each distinct registrable domain is billed once as a domain_audited event.",
+      "editor": "stringList"
+    },
     "crawlSitemapUrls": {
       "title": "Auto-Discover & Audit Sitemap Pages (/sitemap.xml)",
       "type": "boolean",

@@ -10,11 +10,13 @@ from pathlib import Path
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from apify import Configuration  # noqa: E402
+from apify._charging import ChargingManagerImplementation  # noqa: E402
 from src.main import expand_and_group_urls, extract_registrable_domain, run_apify_actor  # noqa: E402
 
 
@@ -94,6 +96,42 @@ class _FakeActor:
         self.pushed.append(item)
         self.timeline.append(("push_data", str(item.get("url", ""))))
 
+
+class _RealChargingActor(_FakeActor):
+    """Fake Actor wired to the REAL apify ChargingManager (local PAY_PER_EVENT + max_total_charge_usd)."""
+
+    def __init__(self, actor_input: dict[str, object], *, max_total_charge_usd: Decimal, events: dict[str, float]) -> None:
+        super().__init__(actor_input)
+        pricing = {
+            "pricingModel": "PAY_PER_EVENT",
+            "apifyMarginPercentage": 0.2,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "startedAt": "2026-01-01T00:00:00Z",
+            "pricingPerEvent": {
+                "actorChargeEvents": {
+                    name: {"eventTitle": name, "eventDescription": name, "eventPriceUsd": price}
+                    for name, price in events.items()
+                }
+            },
+        }
+        config = Configuration(actor_pricing_info=pricing, max_total_charge_usd=max_total_charge_usd)
+        config.charged_event_counts = {}
+        self.manager = ChargingManagerImplementation(config, MagicMock())
+        self.charge_results: list[object] = []
+
+    async def __aenter__(self) -> _RealChargingActor:
+        await self.manager.__aenter__()
+        return self
+
+    def get_charging_manager(self) -> ChargingManagerImplementation:
+        return self.manager
+
+    async def charge(self, event_name: str, count: int = 1) -> object:
+        self.charges.append((event_name, count))
+        self.timeline.append(("charge", event_name))
+        result = await self.manager.charge(event_name, count=count)
+        self.charge_results.append(result)
+        return result
 
 def _make_audit_result(url: str, *, status: str = "audited") -> dict[str, object]:
     return {
@@ -183,24 +221,30 @@ class MainBillingHonestyTests(unittest.TestCase):
         self.assertEqual([item["url"] for item in actor_a.pushed], ["https://alpha.dev"])
         self.assertEqual(len(actor_a.charges), 2)
 
-        # Case B: 1st domain consumes exact budget (charged_count=1, event_charge_limit_reached=True)
-        # Paid item 1 IS pushed, and execution halts immediately before domain 2 or 3.
+        # Case B: domain 1 is charged with charged_count=1 and event_charge_limit_reached=True.
+        # The flag is per event (no further domain_audited), so the free pages of the PAID domain
+        # must still be audited and delivered; the run only stops before domain 2's charge.
         audited_b: list[str] = []
+        alpha_pages = [f"https://alpha.dev/p{i}" for i in range(1, 6)]
         actor_b = _FakeActor(
-            {"urls": ["https://alpha.dev", "https://beta.dev", "https://gamma.dev"]},
+            {"urls": ["https://alpha.dev", "https://beta.dev", "https://gamma.dev"], "crawlSitemapUrls": True},
             charge_handler=lambda e, c, idx: _FakeChargeResult(charged_count=1, event_charge_limit_reached=True),
             pricing_info=_FakePricingInfo("PAY_PER_EVENT", True, {"domain_audited": Decimal("0.01")}),
         )
+
+        def fake_discover(url: str, max_urls: int = 25) -> list[str]:
+            return alpha_pages if "alpha" in url else [url]
+
         with (
             patch.dict(sys.modules, {"apify": types.SimpleNamespace(Actor=actor_b)}),
+            patch("src.main.discover_sitemap_urls", side_effect=fake_discover),
             patch("src.main.audit_single_url", side_effect=lambda u, **kw: audited_b.append(u) or _make_audit_result(u)),
         ):
             asyncio.run(run_apify_actor())
 
-        self.assertEqual(audited_b, ["https://alpha.dev"])
-        self.assertEqual([item["url"] for item in actor_b.pushed], ["https://alpha.dev"])
+        self.assertEqual([item["url"] for item in actor_b.pushed], alpha_pages)
+        self.assertEqual(audited_b, alpha_pages)  # beta/gamma never audited: no budget for their charge
         self.assertEqual(actor_b.charges, [("domain_audited", 1)])
-
     def test_competitor_urls_charge_n_times_for_n_unique_domains(self) -> None:
         fake_actor = _FakeActor(
             {
@@ -283,6 +327,82 @@ class MainBillingHonestyTests(unittest.TestCase):
         )
         self.assertEqual(len(actor_page_limit.pushed), 11)
 
+    def _run_with_real_charging_manager(
+        self,
+        urls: list[str],
+        *,
+        max_total_charge_usd: str,
+        events: dict[str, float],
+        pages_per_domain: int,
+    ) -> tuple[_RealChargingActor, list[str]]:
+        actor = _RealChargingActor(
+            {"urls": urls, "crawlSitemapUrls": True, "maxSitemapUrls": pages_per_domain},
+            max_total_charge_usd=Decimal(max_total_charge_usd),
+            events=events,
+        )
+        audited: list[str] = []
+
+        def fake_discover(url: str, max_urls: int = 25) -> list[str]:
+            root = url.rstrip("/")
+            return [f"{root}/p{i}" for i in range(1, pages_per_domain + 1)]
+
+        with (
+            patch.dict(sys.modules, {"apify": types.SimpleNamespace(Actor=actor)}),
+            patch("src.main.discover_sitemap_urls", side_effect=fake_discover),
+            patch("src.main.audit_single_url", side_effect=lambda u, **kw: audited.append(u) or _make_audit_result(u)),
+        ):
+            asyncio.run(run_apify_actor())
+        return actor, audited
+
+    def test_real_charging_manager_budget_for_exactly_one_domain(self) -> None:
+        # Budget $0.01 == exactly one domain_audited. Real apify ChargingManager reports
+        # event_charge_limit_reached=True on that very first charge (charged_count=1).
+        # page_audited is NOT configured, so all 15 pages of the paid domain are free and delivered;
+        # the second domain cannot be paid for and is never audited.
+        actor, audited = self._run_with_real_charging_manager(
+            ["https://alpha.dev", "https://beta.dev"],
+            max_total_charge_usd="0.01",
+            events={"domain_audited": 0.01},
+            pages_per_domain=15,
+        )
+        self.assertEqual(actor.charge_results[0].charged_count, 1)
+        self.assertTrue(actor.charge_results[0].event_charge_limit_reached)
+        self.assertEqual(actor.charges, [("domain_audited", 1)])
+        self.assertEqual(len(actor.pushed), 15)
+        self.assertTrue(all(str(item["url"]).startswith("https://alpha.dev/") for item in actor.pushed))
+        self.assertFalse(any("beta.dev" in u for u in audited))
+
+    def test_real_charging_manager_stops_at_page_audited_but_keeps_free_pages(self) -> None:
+        # Budget covers domain_audited only. Pages 2-10 are free and are delivered. The SDK's last
+        # permitted charge (page 11, charged_count=1, limit flag set) is honoured; page 12 needs a
+        # further page_audited charge on an exhausted event -> stop WITHOUT another charge attempt
+        # or any unbilled push, and domain 2 is never audited.
+        actor, audited = self._run_with_real_charging_manager(
+            ["https://alpha.dev", "https://beta.dev"],
+            max_total_charge_usd="0.01",
+            events={"domain_audited": 0.01, "page_audited": 0.001},
+            pages_per_domain=15,
+        )
+        self.assertEqual(actor.charges, [("domain_audited", 1), ("page_audited", 1)])
+        self.assertTrue(all(r.charged_count == 1 for r in actor.charge_results))
+        self.assertTrue(actor.charge_results[-1].event_charge_limit_reached)
+        self.assertEqual(
+            [item["url"] for item in actor.pushed],
+            [f"https://alpha.dev/p{i}" for i in range(1, 12)],
+        )
+        self.assertFalse(any("beta.dev" in u for u in audited))
+    def test_real_charging_manager_ample_budget_charges_per_domain_and_extra_pages(self) -> None:
+        actor, _ = self._run_with_real_charging_manager(
+            ["https://alpha.dev", "https://beta.dev"],
+            max_total_charge_usd="1.00",
+            events={"domain_audited": 0.01, "page_audited": 0.001},
+            pages_per_domain=12,
+        )
+        self.assertEqual(
+            actor.charges,
+            [("domain_audited", 1)] + [("page_audited", 1)] * 2 + [("domain_audited", 1)] + [("page_audited", 1)] * 2,
+        )
+        self.assertEqual(len(actor.pushed), 24)
     def test_waf_blocked_and_free_tier_do_not_charge(self) -> None:
         actor_waf = _FakeActor(
             {"urls": ["https://protected.dev"]},
