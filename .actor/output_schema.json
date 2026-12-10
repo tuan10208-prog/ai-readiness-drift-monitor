@@ -1,0 +1,13 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "AI-Readiness Drift Monitor Output",
+  "description": "Structured AI crawler readiness reports, weekly drift alerts, clean LLM Markdown, and generated llms.txt drafts.",
+  "properties": {
+    "results": {
+      "type": "string",
+      "title": "AI-Readiness Audit Dataset",
+      "description": "Default dataset containing per-domain AI crawler permissions (GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot, Google-Extended), weekly drift diff, clean Markdown, and deploy-ready llms.txt.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}
