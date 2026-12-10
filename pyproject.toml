@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-readiness-drift-monitor"
+version = "1.1.0"
+description = "Audit GPTBot, ClaudeBot, PerplexityBot & OAI-SearchBot access, detect weekly AI crawler drift, extract clean LLM Markdown, and generate llms.txt (Stdio MCP Server + CLI + Apify Cloud Actor)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "AURELIA Labs"}]
+keywords = ["mcp", "mcp-server", "llms-txt", "ai-seo", "aeo", "gptbot", "claudebot", "apify", "n8n"]
+dependencies = [
+    "certifi>=2024.0.0",
+]
+
+[project.urls]
+Homepage = "https://apify.com/aurelia-labs/ai-readiness-drift-monitor"
+Repository = "https://github.com/tuan10208-prog/ai-readiness-drift-monitor"
+
+[project.scripts]
+ai-readiness-mcp = "src.mcp_server:main"
+ai-readiness-audit = "src.main:run_local_cli"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]

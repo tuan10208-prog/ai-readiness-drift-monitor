@@ -11,11 +11,11 @@ import re
 import sys
 from typing import Any
 
-from .engine import audit_single_url
+from .engine import audit_single_url, discover_sitemap_urls
 
 
-def _safe_kv_key(monitor_key: str, domain: str) -> str:
-    clean = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{monitor_key}__{domain}")
+def _safe_kv_key(monitor_key: str, target_url: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{monitor_key}__{target_url}")
     return clean[:120]
 
 
@@ -24,15 +24,31 @@ async def run_apify_actor() -> None:
 
     async with Actor:
         actor_input: dict[str, Any] = await Actor.get_input() or {}
-        urls: list[str] = actor_input.get("urls") or ["https://example.com"]
+        seed_urls: list[str] = actor_input.get("urls") or ["https://docs.python.org"]
+        crawl_sitemap = bool(actor_input.get("crawlSitemapUrls", False))
+        max_sitemap_urls = max(1, min(int(actor_input.get("maxSitemapUrls") or 25), 200))
         monitor_key = str(actor_input.get("monitorKey") or "default-weekly-monitor")
         gen_llms = bool(actor_input.get("generateLlmsTxt", True))
         inc_md = bool(actor_input.get("includeCleanMarkdown", True))
 
+        expanded_urls: list[str] = []
+        seen_targets: set[str] = set()
+        for raw_seed in seed_urls[:100]:
+            targets = discover_sitemap_urls(raw_seed, max_urls=max_sitemap_urls) if crawl_sitemap else [raw_seed]
+            for t in targets:
+                norm = t.strip().rstrip("/")
+                if norm and norm not in seen_targets:
+                    seen_targets.add(norm)
+                    expanded_urls.append(t.strip())
+                    if len(expanded_urls) >= 200:
+                        break
+            if len(expanded_urls) >= 200:
+                break
+
         kvs = await Actor.open_key_value_store(name="ai-readiness-snapshots")
-        for raw_url in urls[:200]:
-            domain_guess = re.sub(r"^https?://", "", raw_url.strip()).split("/")[0]
-            kv_key = _safe_kv_key(monitor_key, domain_guess)
+        for raw_url in expanded_urls:
+            target_slug = re.sub(r"^https?://", "", raw_url.strip())
+            kv_key = _safe_kv_key(monitor_key, target_slug)
             prev_snap = await kvs.get_value(kv_key)
             res = audit_single_url(
                 raw_url,

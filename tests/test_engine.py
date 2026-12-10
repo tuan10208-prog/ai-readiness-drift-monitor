@@ -123,6 +123,24 @@ class AiReadinessMonitorTests(unittest.TestCase):
             res = audit_single_url(bad)
             self.assertEqual(res["status"], "ssrf_blocked")
 
+    def test_sitemap_url_discovery_same_host_cap(self) -> None:
+        from src.engine import discover_sitemap_urls
+
+        xml = (
+            "<?xml version='1.0' encoding='UTF-8'?>"
+            "<urlset><url><loc>https://acme.dev/docs</loc></url>"
+            "<url><loc>https://acme.dev/pricing</loc></url>"
+            "<url><loc>https://evil-other-host.com/leak</loc></url></urlset>"
+        )
+
+        def fake_fetch(url: str, timeout: float = 10.0) -> tuple[int, dict[str, str], str]:
+            if url == "https://acme.dev/sitemap.xml":
+                return 200, {"content-type": "application/xml"}, xml
+            return 404, {}, ""
+
+        urls = discover_sitemap_urls("https://acme.dev", max_urls=10, fetcher=fake_fetch)
+        self.assertEqual(urls, ["https://acme.dev", "https://acme.dev/docs", "https://acme.dev/pricing"])
+
 
 if __name__ == "__main__":
     unittest.main()

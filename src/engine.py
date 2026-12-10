@@ -521,3 +521,49 @@ def audit_single_url(
             parser.links,
         )
     return result
+
+
+def discover_sitemap_urls(
+    root_url: str,
+    max_urls: int = 25,
+    fetcher: HttpFetcher = default_http_fetcher,
+) -> list[str]:
+    """Discover same-host URLs from `/sitemap.xml` (up to `max_urls <= 200`) for agency multi-page audits."""
+    url = root_url.strip()
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    parsed = urllib.parse.urlparse(url)
+    if not parsed.netloc:
+        return [url]
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    cap = max(1, min(int(max_urls), 200))
+
+    status, _, xml_body = fetcher(f"{origin}/sitemap.xml", 10.0)
+    discovered: list[str] = [url]
+    seen: set[str] = {url.rstrip("/")}
+    if status != 200 or not xml_body:
+        return discovered
+
+    locs = re.findall(r"<loc>\s*(https?://[^<\s]+)\s*</loc>", xml_body, flags=re.I)
+    # If root sitemap is a sitemap-index pointing to child `.xml` sitemaps, fetch the first child sitemap
+    child_xmls = [u for u in locs if u.lower().endswith(".xml")]
+    page_urls = [u for u in locs if not u.lower().endswith(".xml")]
+    if not page_urls and child_xmls:
+        c_status, _, c_body = fetcher(child_xmls[0], 10.0)
+        if c_status == 200 and c_body:
+            page_urls = [
+                u for u in re.findall(r"<loc>\s*(https?://[^<\s]+)\s*</loc>", c_body, flags=re.I) if not u.lower().endswith(".xml")
+            ]
+
+    for cand in page_urls:
+        c_parsed = urllib.parse.urlparse(cand)
+        if c_parsed.netloc.lower() != parsed.netloc.lower():
+            continue
+        norm = cand.rstrip("/")
+        if norm not in seen:
+            seen.add(norm)
+            discovered.append(cand)
+            if len(discovered) >= cap:
+                break
+    return discovered
+

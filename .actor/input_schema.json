@@ -4,11 +4,25 @@
   "schemaVersion": 1,
   "properties": {
     "urls": {
-      "title": "Target URLs or Domains",
+      "title": "Target URLs or Root Domains",
       "type": "array",
-      "description": "List of URLs or root domains to audit for AI crawler readiness, weekly drift, clean LLM Markdown, and llms.txt generation.",
+      "description": "List of URLs or root domains to audit for AI crawler access (GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot, Google-Extended), weekly drift, clean LLM Markdown, and llms.txt generation.",
       "editor": "stringList",
-      "prefill": ["https://example.com"]
+      "prefill": ["https://docs.python.org"]
+    },
+    "crawlSitemapUrls": {
+      "title": "Auto-Discover & Audit Sitemap Pages (/sitemap.xml)",
+      "type": "boolean",
+      "description": "Automatically discover and audit up to maxSitemapUrls pages from each domain's /sitemap.xml for full-site agency AI-Readiness audits.",
+      "default": false
+    },
+    "maxSitemapUrls": {
+      "title": "Max Pages per Sitemap",
+      "type": "integer",
+      "description": "Maximum number of URLs to pull from each domain's /sitemap.xml when crawlSitemapUrls is enabled (1 to 200).",
+      "default": 25,
+      "minimum": 1,
+      "maximum": 200
     },
     "monitorKey": {
       "title": "Schedule Snapshot Key (Weekly Drift Diff)",
