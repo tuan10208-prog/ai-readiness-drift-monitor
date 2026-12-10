@@ -1,0 +1,53 @@
+{
+  "name": "Weekly AI-Readiness Drift & GPTBot/ClaudeBot Block Alert (Apify PPE)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "weeks", "weeksInterval": 1 }]
+        }
+      },
+      "name": "Weekly Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/YOUR_USERNAME~ai-readiness-drift-monitor/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Authorization", "value": "Bearer {{$env.APIFY_API_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"urls\": [\"https://example.com\"],\n  \"monitorKey\": \"prod-client-domains\",\n  \"generateLlmsTxt\": true,\n  \"includeCleanMarkdown\": true\n}"
+      },
+      "name": "Run Apify AI-Readiness Monitor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.drift.drift_detected }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "name": "Drift Detected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [740, 300]
+    }
+  ],
+  "connections": {
+    "Weekly Schedule": { "main": [[{ "node": "Run Apify AI-Readiness Monitor", "type": "main", "index": 0 }]] },
+    "Run Apify AI-Readiness Monitor": { "main": [[{ "node": "Drift Detected?", "type": "main", "index": 0 }]] }
+  }
+}

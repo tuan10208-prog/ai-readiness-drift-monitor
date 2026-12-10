@@ -1,0 +1,15 @@
+{
+  "actorSpecification": 1,
+  "name": "ai-readiness-drift-monitor",
+  "title": "AI-Readiness Drift Monitor, Clean LLM Markdown & llms.txt Engine (MCP / n8n)",
+  "description": "Batch & scheduled AI crawler readiness monitor (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, Google-Extended), weekly drift/diff detector, clean LLM Markdown extractor, and deploy-ready llms.txt generator. Pure HTTP (256MB RAM), zero browser overhead.",
+  "version": "1.0",
+  "buildTag": "latest",
+  "defaultRunOptions": {
+    "build": "latest",
+    "timeoutSecs": 300,
+    "memoryMbytes": 256
+  },
+  "input": "./input_schema.json",
+  "dockerfile": "../Dockerfile"
+}

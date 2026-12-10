@@ -1,0 +1,89 @@
+﻿[
+  {
+    "url": "https://docs.python.org",
+    "domain": "docs.python.org",
+    "checked_at": "2026-12-10T14:11:48Z",
+    "status": "audited",
+    "http_status": 200,
+    "snapshot_sha256": "1b1d1c57c98ba88f",
+    "ai_readiness_score_100": 75,
+    "robots_txt_present": true,
+    "ai_bots_allowed": {
+      "GPTBot": true,
+      "OAI-SearchBot": true,
+      "ChatGPT-User": true,
+      "ClaudeBot": true,
+      "PerplexityBot": true,
+      "Google-Extended": true,
+      "CCBot": true,
+      "Applebot-Extended": true
+    },
+    "noai_directive_active": false,
+    "llms_txt": {
+      "present": false,
+      "has_h1_title": false,
+      "has_summary_quote": false,
+      "markdown_links_count": 0
+    },
+    "raw_html_metadata": {
+      "title": "Python 3.15.3 documentation",
+      "meta_description": "The official Python documentation.",
+      "canonical_url": "https://docs.python.org/3/index.html",
+      "json_ld_types": [],
+      "h1_h3_count": 9,
+      "js_only_empty_shell_warning": false
+    },
+    "estimated_llm_tokens": 841,
+    "drift": {
+      "has_previous": false,
+      "drift_detected": false,
+      "changes": []
+    },
+    "clean_markdown": "Theme Auto Light Dark\n\n### Download\n\nDownload these documents\n\n### Docs by version\n\nPython 3.16 (in development)\n\nPython 3.15 (stable)\n\nPython 3.14 (stable)\n\nPython 3.13 (security-fixes)\n\nPython 3.12 (security-fixes)\n\nPython 3.11 (security-fixes)\n\nPython 3.10 (EOL)\n\nPython 3.9 (EOL)\n\nPython 3.8 (EOL)\n\nPython 3.7 (EOL)\n\nPython 3.6 (EOL)\n\nPython 3.5 (EOL)\n\nPython 3.4 (EOL)\n\nPython 3.3 (EOL)\n\nPython 3.2 (EOL)\n\nPython 3.1 (EOL)\n\nPython 3.0 (EOL)\n\nPython 2.7 (EOL)\n\nPython 2.6 (EOL)\n\nAll versions\n\n### Other resources\n\nPEP Index\n\nBeginner's Guide\n\nBook List\n\nAudio/Visual Talks\n\nPython Developer’s Guide\n\n### Navigation\n\nindex\n\nmodules |\n\nPython »\n\n3.15.3 documentation »\n\n|\n\nTheme Auto Light Dark |\n\n# Python 3.15.3 documentation\n\nWelcome! This is the official documentation for Python 3.15.3.\n\nDocumentation sections:\n\nWhat's new in Python 3.15?\n\nOr all \"What's new\" documents since Python 2.0\n\nTutorial\n\nStart here: a tour of Python's syntax and features\n\nBuilt-ins reference\n\nBuilt-in functions and classes\n\nLibrary reference\n\nStandard library modules\n\nLanguage reference\n\nSyntax and language elements\n\nPython setup and usage\n\nHow to install, configure, and use Python\n\nPython HOWTOs\n\nIn-depth topic manuals\n\nInstalling Python modules\n\nThird-party modules and PyPI.org\n\nExtending and embedding\n\nFor C/C++ programmers\n\nPython's C API\n\nC API reference\n\nFAQs\n\nFrequently asked questions (with answers!)\n\nDeprecations\n\nDeprecated functionality\n\nOther resources:\n\nPython developer's guide\n\nInformation on contributing to Python\n\nPython Packaging User Guide\n\nResources relating to Python packaging\n\nAudio/visual talks\n\nPodcasts, talks, and video presentations from the community\n\nPython Enhancement Proposals\n\nIndex of proposed improvements to Python\n\nStatic Typing with Python\n\nInformation and guides about Python type safety\n\nIndices, glossary, and search:\n\nGlobal module index\n\nAll modules and libraries\n\nGeneral index\n\nAll functions, classes, and terms\n\nGlossary\n\nTerms explained\n\nSearch page\n\nSearch this documentation\n\nComplete table of contents\n\nAll sections and subsections\n\nProject information:\n\nReporting issues\n\nContributing to docs\n\nDownload the documentation\n\nHistory and license of Python\n\nCopyright\n\nAbout the documentation\n\n### Download\n\nDownload these documents\n\n### Docs by version\n\nPython 3.16 (in development)\n\nPython 3.15 (stable)\n\nPython 3.14 (stable)\n\nPython 3.13 (security-fixes)\n\nPython 3.12 (security-fixes)\n\nPython 3.11 (security-fixes)\n\nPython 3.10 (EOL)\n\nPython 3.9 (EOL)\n\nPython 3.8 (EOL)\n\nPython 3.7 (EOL)\n\nPython 3.6 (EOL)\n\nPython 3.5 (EOL)\n\nPython 3.4 (EOL)\n\nPython 3.3 (EOL)\n\nPython 3.2 (EOL)\n\nPython 3.1 (EOL)\n\nPython 3.0 (EOL)\n\nPython 2.7 (EOL)\n\nPython 2.6 (EOL)\n\nAll versions\n\n### Other resources\n\nPEP Index\n\nBeginner's Guide\n\nBook List\n\nAudio/Visual Talks\n\nPython Developer’s Guide\n\n«\n\n### Navigation\n\nindex\n\nmodules |\n\nPython »\n\n3.15.3 documentation »\n\n|\n\nTheme Auto Light Dark |\n\n© Copyright 2001 Python Software Foundation.\n\nThis page is licensed under the Python Software Foundation License Version 2.\n\nExamples, recipes, and other code in the documentation are additionally licensed under the Zero Clause BSD License.\n\nSee History and License for more information.\n\nThe Python Software Foundation is a non-profit corporation. Please donate.\n\nLast updated on Dec 10, 2026 (10:48 UTC). Found a bug?\n\nCreated using Sphinx 9.1.1.",
+    "generated_llms_txt": "# Python 3.15.3 documentation\n\n> The official Python documentation.\n\n## Key Topics\n- Python 3.15.3 documentation\n\n## Primary Resources\n- [Home](https://docs.python.org): Main entrypoint\n- [Download these documents](https://docs.python.org/download.html)\n- [Python 3.16 (in development)](https://docs.python.org/3.16/)\n- [Python 3.15 (stable)](https://docs.python.org/3.15/)\n- [Python 3.14 (stable)](https://docs.python.org/3.14/)\n- [Python 3.13 (security-fixes)](https://docs.python.org/3.13/)\n- [Python 3.12 (security-fixes)](https://docs.python.org/3.12/)\n- [Python 3.11 (security-fixes)](https://docs.python.org/3.11/)\n- [Python 3.10 (EOL)](https://docs.python.org/3.10/)\n- [Python 3.9 (EOL)](https://docs.python.org/3.9/)\n- [Python 3.8 (EOL)](https://docs.python.org/3.8/)\n- [Python 3.7 (EOL)](https://docs.python.org/3.7/)\n- [Python 3.6 (EOL)](https://docs.python.org/3.6/)\n"
+  },
+  {
+    "url": "https://nodejs.org",
+    "domain": "nodejs.org",
+    "checked_at": "2026-12-10T14:11:50Z",
+    "status": "audited",
+    "http_status": 200,
+    "snapshot_sha256": "3548c500d89f2af7",
+    "ai_readiness_score_100": 95,
+    "robots_txt_present": true,
+    "ai_bots_allowed": {
+      "GPTBot": true,
+      "OAI-SearchBot": true,
+      "ChatGPT-User": true,
+      "ClaudeBot": true,
+      "PerplexityBot": true,
+      "Google-Extended": true,
+      "CCBot": true,
+      "Applebot-Extended": true
+    },
+    "noai_directive_active": false,
+    "llms_txt": {
+      "present": true,
+      "has_h1_title": true,
+      "has_summary_quote": true,
+      "markdown_links_count": 70,
+      "valid_spec": true
+    },
+    "raw_html_metadata": {
+      "title": "Node.js — Run JavaScript Everywhere",
+      "meta_description": "Node.js® is a free, open-source, cross-platform JavaScript runtime environment that lets developers create servers, web apps, command line tools and scripts.",
+      "canonical_url": "https://nodejs.org/en",
+      "json_ld_types": [],
+      "h1_h3_count": 1,
+      "js_only_empty_shell_warning": false
+    },
+    "estimated_llm_tokens": 782,
+    "drift": {
+      "has_previous": false,
+      "drift_detected": false,
+      "changes": []
+    },
+    "clean_markdown": "Skip to content\n\nLearnAboutDownloadBlogDocsBeta DocsContribute\n\nStart typing...⌘ K\n\n# Run JavaScript Everywhere\n\nNode.js® is a free, open-source, cross-platform JavaScript runtime environment that lets developers create servers, web apps, command line tools and scripts.\n\nGet Node.js®Get Node.js®Get security support\n\nfor EOL Node.js versions\n\nNode.js is proudly supported by the partners above and more.\n\nCreate an HTTP ServerWrite TestsRead and Hash a FileStreams PipelineWork with Threads\n\n// server.mjs import { createServer } from 'node:http'; const server = createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('Hello World!\\n'); }); // starts a simple http server locally on port 3000 server.listen(3000, '127.0.0.1', () => { console.log('Listening on 127.0.0.1:3000'); }); // run with `node server.mjs`\n\nJavaScriptCopy to clipboard\n\n// tests.mjs import assert from 'node:assert'; import test from 'node:test'; test('that 1 is equal 1', () => { assert.strictEqual(1, 1); }); test('that throws as 1 is not equal 2', () => { // throws an exception because 1 != 2 assert.strictEqual(1, 2); }); // run with `node tests.mjs`\n\nJavaScriptCopy to clipboard\n\n// crypto.mjs import { createHash } from 'node:crypto'; import { readFile } from 'node:fs/promises'; const hasher = createHash('sha1'); hasher.setEncoding('hex'); // ensure you have a `package.json` file for this test! hasher.write(await readFile('package.json')); hasher.end(); const fileHash = hasher.read(); // run with `node crypto.mjs`\n\nJavaScriptCopy to clipboard\n\n// streams.mjs import { createReadStream, createWriteStream } from 'node:fs'; import { pipeline } from 'node:stream/promises'; import { createGzip } from 'node:zlib'; // ensure you have a `package.json` file for this test! await pipeline( createReadStream('package.json'), createGzip(), createWriteStream('package.json.gz') ); // run with `node streams.mjs`\n\nJavaScriptCopy to clipboard\n\n// threads.mjs import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads'; if (isMainThread) { const data = 'some data'; const worker = new Worker(import.meta.filename, { workerData: data }); worker.on('message', msg => console.log('Reply from Thread:', msg)); } else { const source = workerData; parentPort.postMessage(btoa(source.toUpperCase())); } // run with `node threads.mjs`\n\nJavaScriptCopy to clipboard\n\nLearn more what Node.js is able to offer with our Learning materials.\n\nv26.15.0Latest LTSv27.0.0-alpha.0.3.0Latest Alpha\n\nCopyright OpenJS Foundation and Node.js contributors. All rights reserved. The OpenJS Foundation has registered trademarks and uses trademarks. For a list of trademarks of the OpenJS Foundation, please see our Trademark Policy and Trademark List. Trademarks and logos not indicated on the list of OpenJS Foundation trademarks are trademarks™ or registered® trademarks of their respective holders. Use of them does not imply any affiliation with or endorsement by them.\n\nOpenJS FoundationAI Coding Assistants PolicyBylawsCode of ConductCookie PolicyPrivacy PolicySecurity PolicyTerms of UseTrademark ListTrademark Policy",
+    "generated_llms_txt": "# Node.js — Run JavaScript Everywhere\n\n> Node.js® is a free, open-source, cross-platform JavaScript runtime environment that lets developers create servers, web apps, command line tools and scripts.\n\n## Key Topics\n- Run JavaScript Everywhere\n\n## Primary Resources\n- [Home](https://nodejs.org): Main entrypoint\n- [Learn](https://nodejs.org/learn)\n- [About](https://nodejs.org/en/about)\n- [Download](https://nodejs.org/en/download)\n- [Blog](https://nodejs.org/en/blog)\n- [Docs](https://nodejs.org/docs/latest/api/)\n- [Get security supportfor EOL Node.js versions](https://nodejs.org/en/about/eol)\n- [and more](https://nodejs.org/en/about/partners)\n- [Learning materials](https://nodejs.org/en/learn)\n- [v26.15.0Latest LTS](https://nodejs.org/blog/release/v26.15.0)\n- [v27.0.0-alpha.0.3.0Latest Alpha](https://nodejs.org/blog/release/v27.0.0-alpha.0.3.0)\n"
+  }
+]

@@ -1,0 +1,34 @@
+{
+  "title": "AI-Readiness Drift Monitor & llms.txt Generator Input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "urls": {
+      "title": "Target URLs or Domains",
+      "type": "array",
+      "description": "List of URLs or root domains to audit for AI crawler readiness, weekly drift, clean LLM Markdown, and llms.txt generation.",
+      "editor": "stringList",
+      "prefill": ["https://example.com"]
+    },
+    "monitorKey": {
+      "title": "Schedule Snapshot Key (Weekly Drift Diff)",
+      "type": "string",
+      "description": "Named snapshot namespace so scheduled runs detect changes in robots.txt AI rules, meta noai tags, or llms.txt availability.",
+      "default": "default-weekly-monitor",
+      "editor": "textfield"
+    },
+    "generateLlmsTxt": {
+      "title": "Auto-Generate Deploy-Ready llms.txt",
+      "type": "boolean",
+      "description": "Synthesize a clean, standards-compliant llms.txt draft from verified page metadata and headings.",
+      "default": true
+    },
+    "includeCleanMarkdown": {
+      "title": "Extract Clean LLM-Ready Markdown & Token Count",
+      "type": "boolean",
+      "description": "Convert raw HTML content (exactly what non-JS AI crawlers see) into clean Markdown with estimated LLM token count.",
+      "default": true
+    }
+  },
+  "required": ["urls"]
+}
