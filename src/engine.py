@@ -453,6 +453,7 @@ def default_http_fetcher(
             raw_bytes = resp.read(max_bytes)
             text = _decode_response_body(raw_bytes, resp_headers)
             del raw_bytes
+            resp_headers["x-final-url"] = current_url
             return status, resp_headers, text
         except Exception as exc:
             return 0, {"x-fetch-error": str(exc)[:240]}, ""
@@ -694,6 +695,42 @@ class _RawHtmlAuditor(HTMLParser):
     """Lightweight streaming HTML parser capturing meta tags, headings, links, JSON-LD, and clean Markdown blocks."""
 
     SKIP_TAGS = {"script", "style", "noscript", "svg", "iframe", "template"}
+    CHROME_TAGS = {"nav", "header", "footer", "aside", "form", "button", "select"}
+    CHROME_ROLES = {"navigation", "banner", "contentinfo", "search", "complementary"}
+    VOID_TAGS = {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+    BLOCK_TAGS = {
+        "p",
+        "div",
+        "section",
+        "article",
+        "main",
+        "blockquote",
+        "pre",
+        "table",
+        "tr",
+        "ul",
+        "ol",
+        "dl",
+        "dt",
+        "dd",
+        "hr",
+        "br",
+    }
 
     def __init__(self, base_url: str) -> None:
         super().__init__(convert_charrefs=True)
@@ -705,22 +742,69 @@ class _RawHtmlAuditor(HTMLParser):
         self.canonical_url = ""
         self.headings: list[dict[str, str]] = []
         self.links: list[dict[str, str]] = []
+        self._chrome_links: list[dict[str, str]] = []
         self.json_ld_types: list[str] = []
-        self._skip_depth = 0
+        self._skip_stack: list[str] = []
+        self._chrome_stack: list[str] = []
+        self._article_depth = 0
         self._in_json_ld = False
         self._json_ld_buf: list[str] = []
         self._active_heading: str | None = None
         self._heading_buf: list[str] = []
+        self._heading_href: str | None = None
         self._active_anchor_href: str | None = None
         self._anchor_buf: list[str] = []
+        self._chrome_anchor_href: str | None = None
+        self._chrome_anchor_buf: list[str] = []
+        self._li_bullet_pending = False
         self._md_lines: list[str] = []
         self._para_buf: list[str] = []
+
+    @staticmethod
+    def _format_md_link(text: str, url: str) -> str:
+        safe_text = text.replace("[", "\\[").replace("]", "\\]")
+        return f"[{safe_text}]({url})"
+
+    def _record_link(self, text: str, url: str, *, in_chrome: bool = False) -> None:
+        if not text or not url:
+            return
+        target = self._chrome_links if in_chrome else self.links
+        if len(target) < 60:
+            target.append({"text": text[:90], "url": url})
+
+    def _flush_anchor_to_para(self) -> None:
+        if not self._active_anchor_href:
+            self._anchor_buf.clear()
+            return
+        raw_anchor = "".join(self._anchor_buf)
+        self._anchor_buf.clear()
+        href = self._active_anchor_href
+        self._active_anchor_href = None
+        if not raw_anchor:
+            return
+        had_leading_space = raw_anchor[0].isspace()
+        had_trailing_space = raw_anchor[-1].isspace()
+        atxt = re.sub(r"\s+", " ", raw_anchor).strip()
+        if not atxt:
+            if had_leading_space or had_trailing_space:
+                self._para_buf.append(" ")
+            return
+        self._record_link(atxt, href, in_chrome=False)
+        if had_leading_space or (self._para_buf and self._para_buf[-1].endswith(")")):
+            self._para_buf.append(" ")
+        self._para_buf.append(self._format_md_link(atxt, href))
+        if had_trailing_space:
+            self._para_buf.append(" ")
 
     def _flush_para(self) -> None:
         if self._para_buf:
             txt = re.sub(r"\s+", " ", "".join(self._para_buf)).strip()
             if txt:
-                self._md_lines.append(txt)
+                if self._li_bullet_pending:
+                    self._md_lines.append(f"- {txt}")
+                    self._li_bullet_pending = False
+                else:
+                    self._md_lines.append(txt)
             self._para_buf.clear()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -733,35 +817,95 @@ class _RawHtmlAuditor(HTMLParser):
             return
 
         if t in self.SKIP_TAGS:
-            self._skip_depth += 1
+            self._skip_stack.append(t)
             return
-        if self._skip_depth > 0:
+        if self._skip_stack:
             return
 
-        if t == "title":
-            self.in_title = True
-        elif t == "meta":
+        # Always capture <meta> and <link rel="canonical"> even if nested in layout wrappers
+        if t == "meta":
             name = amap.get("name", "").lower() or amap.get("property", "").lower()
             content = amap.get("content", "").strip()
             if name in ("description", "og:description") and content and not self.meta_description:
                 self.meta_description = content
             elif name in ("robots", "googlebot", "bingbot", "noai") and content:
                 self.meta_robots.append(f"{name}:{content}")
-        elif t == "link":
+            return
+        if t == "link":
             rel = amap.get("rel", "").lower()
             href = amap.get("href", "").strip()
             if "canonical" in rel and href and not self.canonical_url:
                 self.canonical_url = urllib.parse.urljoin(self.base_url, href)
+            return
+
+        # Recover cleanly if malformed page chrome (<header>/<nav>/<form>) was left unclosed before <main>
+        if t == "main" and self._chrome_stack:
+            self._chrome_stack.clear()
+            self._chrome_anchor_href = None
+            self._chrome_anchor_buf.clear()
+
+        if t == "article":
+            if self._chrome_stack == ["form"]:
+                self._chrome_stack.clear()
+            self._article_depth += 1
+
+        # Treat <header> outside <article>, nav/footer/aside/form/button/select, and ARIA chrome landmarks as UI chrome
+        role_low = amap.get("role", "").strip().lower()
+        is_chrome_tag = t not in self.VOID_TAGS and (
+            (t in self.CHROME_TAGS and not (t == "header" and self._article_depth > 0))
+            or (role_low in self.CHROME_ROLES and t not in ("main", "article", "body", "html"))
+        )
+        if is_chrome_tag:
+            if not self._chrome_stack:
+                self._flush_anchor_to_para()
+                self._flush_para()
+            self._chrome_stack.append(t)
+            return
+
+        if self._chrome_stack:
+            if t not in self.VOID_TAGS and t in self._chrome_stack:
+                self._chrome_stack.append(t)
+            if t == "a":
+                href = amap.get("href", "").strip()
+                if href and not href.lower().startswith(("javascript:", "mailto:", "tel:", "data:", "#")):
+                    self._chrome_anchor_href = urllib.parse.urljoin(self.base_url, href)
+                    self._chrome_anchor_buf.clear()
+            return
+
+        if t == "title":
+            self.in_title = True
         elif t in ("h1", "h2", "h3"):
+            inherited_href: str | None = None
+            if self._active_anchor_href:
+                if "".join(self._anchor_buf).strip():
+                    self._flush_anchor_to_para()
+                else:
+                    inherited_href = self._active_anchor_href
+                    self._anchor_buf.clear()
+                    self._active_anchor_href = None
             self._flush_para()
+            self._li_bullet_pending = False
             self._active_heading = t
             self._heading_buf.clear()
+            self._heading_href = inherited_href
         elif t == "a":
             href = amap.get("href", "").strip()
-            if href and not href.startswith(("javascript:", "mailto:", "tel:", "#")):
-                self._active_anchor_href = urllib.parse.urljoin(self.base_url, href)
+            if href and not href.lower().startswith(("javascript:", "mailto:", "tel:", "data:", "#")):
+                if self._active_anchor_href and not self._active_heading:
+                    self._flush_anchor_to_para()
+                resolved = urllib.parse.urljoin(self.base_url, href)
+                self._active_anchor_href = resolved
                 self._anchor_buf.clear()
-        elif t in ("p", "li", "div", "section", "article", "br"):
+                if self._active_heading and not self._heading_href:
+                    self._heading_href = resolved
+        elif t == "li":
+            if self._active_anchor_href:
+                self._flush_anchor_to_para()
+            self._flush_para()
+            self._li_bullet_pending = True
+        elif t in self.BLOCK_TAGS:
+            if self._active_anchor_href and "".join(self._anchor_buf).strip():
+                self._flush_anchor_to_para()
             self._flush_para()
 
     def handle_endtag(self, tag: str) -> None:
@@ -788,10 +932,35 @@ class _RawHtmlAuditor(HTMLParser):
                     pass
             return
 
-        if t in self.SKIP_TAGS and self._skip_depth > 0:
-            self._skip_depth -= 1
+        if t in self.SKIP_TAGS and self._skip_stack:
+            if t in self._skip_stack:
+                idx = len(self._skip_stack) - 1 - self._skip_stack[::-1].index(t)
+                del self._skip_stack[idx:]
             return
-        if self._skip_depth > 0:
+        if self._skip_stack:
+            return
+
+        if t == "article" and self._article_depth > 0:
+            self._article_depth -= 1
+
+        if t in self._chrome_stack:
+            if self._chrome_anchor_href:
+                catxt = re.sub(r"\s+", " ", "".join(self._chrome_anchor_buf)).strip()
+                if catxt:
+                    self._record_link(catxt, self._chrome_anchor_href, in_chrome=True)
+                self._chrome_anchor_buf.clear()
+                self._chrome_anchor_href = None
+            idx = len(self._chrome_stack) - 1 - self._chrome_stack[::-1].index(t)
+            del self._chrome_stack[idx:]
+            return
+
+        if self._chrome_stack:
+            if t == "a" and self._chrome_anchor_href:
+                catxt = re.sub(r"\s+", " ", "".join(self._chrome_anchor_buf)).strip()
+                if catxt:
+                    self._record_link(catxt, self._chrome_anchor_href, in_chrome=True)
+                self._chrome_anchor_buf.clear()
+                self._chrome_anchor_href = None
             return
 
         if t == "title":
@@ -802,49 +971,253 @@ class _RawHtmlAuditor(HTMLParser):
             if htxt:
                 self.headings.append({"level": t, "text": htxt})
                 hashes = "#" * int(t[1])
-                self._md_lines.append(f"{hashes} {htxt}")
+                if self._heading_href:
+                    if not any(lk["url"] == self._heading_href and lk["text"] == htxt[:90] for lk in self.links):
+                        self._record_link(htxt, self._heading_href, in_chrome=False)
+                    self._md_lines.append(f"{hashes} {self._format_md_link(htxt, self._heading_href)}")
+                else:
+                    self._md_lines.append(f"{hashes} {htxt}")
             self._active_heading = None
+            self._heading_href = None
         elif t == "a" and self._active_anchor_href:
-            atxt = re.sub(r"\s+", " ", "".join(self._anchor_buf)).strip()
-            self._anchor_buf.clear()
-            if atxt and len(self.links) < 40:
-                self.links.append({"text": atxt[:90], "url": self._active_anchor_href})
-            self._active_anchor_href = None
-        elif t in ("p", "li", "section", "article"):
+            if self._active_heading:
+                atxt = re.sub(r"\s+", " ", "".join(self._anchor_buf)).strip()
+                self._anchor_buf.clear()
+                if atxt:
+                    self._record_link(atxt, self._active_anchor_href, in_chrome=False)
+                self._active_anchor_href = None
+            else:
+                self._flush_anchor_to_para()
+        elif t == "li":
+            if self._active_anchor_href:
+                self._flush_anchor_to_para()
+            self._flush_para()
+            self._li_bullet_pending = False
+        elif t in self.BLOCK_TAGS and t != "br":
+            if self._active_anchor_href and "".join(self._anchor_buf).strip():
+                self._flush_anchor_to_para()
             self._flush_para()
 
     def handle_data(self, data: str) -> None:
         if self._in_json_ld:
             self._json_ld_buf.append(data)
             return
-        if self._skip_depth > 0:
+        if self._skip_stack:
+            return
+        if self._chrome_stack:
+            if self._chrome_anchor_href:
+                self._chrome_anchor_buf.append(data)
             return
         if self.in_title:
             self.title_parts.append(data)
         elif self._active_heading:
             self._heading_buf.append(data)
+            if self._active_anchor_href:
+                self._anchor_buf.append(data)
+        elif self._active_anchor_href:
+            self._anchor_buf.append(data)
         else:
             self._para_buf.append(data)
-        if self._active_anchor_href:
-            self._anchor_buf.append(data)
 
-    def build_markdown(self, max_chars: int = MAX_CLEAN_MARKDOWN_CHARS) -> str:
+    def build_markdown(self, max_chars: int | None = MAX_CLEAN_MARKDOWN_CHARS) -> str:
+        self._flush_anchor_to_para()
         self._flush_para()
         deduped: list[str] = []
         for ln in self._md_lines:
             if not deduped or deduped[-1] != ln:
                 deduped.append(ln)
-        return "\n\n".join(deduped)[:max_chars]
+        if not deduped:
+            return ""
+        parts: list[str] = [deduped[0]]
+        for prev_ln, curr_ln in zip(deduped, deduped[1:]):
+            if prev_ln.startswith("- ") and curr_ln.startswith("- "):
+                parts.append("\n" + curr_ln)
+            else:
+                parts.append("\n\n" + curr_ln)
+        full_md = "".join(parts)
+        return full_md[:max_chars] if max_chars is not None else full_md
 
     def release(self) -> None:
         """Free intermediate parser buffers immediately after extraction to stay inside 256MB RAM."""
         self.title_parts.clear()
         self.meta_robots.clear()
+        self._chrome_links.clear()
+        self._skip_stack.clear()
+        self._chrome_stack.clear()
         self._json_ld_buf.clear()
         self._heading_buf.clear()
         self._anchor_buf.clear()
+        self._chrome_anchor_buf.clear()
         self._md_lines.clear()
         self._para_buf.clear()
+
+
+def _strip_inline_md(text: str) -> str:
+    """Convert inline Markdown links/formatting to clean plain text for metadata fields."""
+    cleaned = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", text)
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned)
+    cleaned = re.sub(r"[`*_~]+", "", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _parse_native_markdown(
+    raw_md: str,
+    base_url: str,
+) -> tuple[str, str, str, list[dict[str, str]], list[dict[str, str]], list[str], str]:
+    """Parse native `text/markdown` / `text/x-markdown` payloads directly without HTMLParser corruption."""
+    text = (raw_md or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+
+    fm_title = ""
+    fm_description = ""
+    canonical_url = ""
+    meta_robots: list[str] = []
+    body = text
+
+    if text.startswith("---\n"):
+        end_idx = text.find("\n---\n", 4)
+        sep_len = 5
+        if end_idx == -1 and text.endswith("\n---"):
+            end_idx = len(text) - 4
+            sep_len = 4
+        if 4 <= end_idx <= 4000:
+            fm_block = text[4:end_idx]
+            body = text[end_idx + sep_len :]
+            for raw_line in fm_block.splitlines():
+                m_kv = re.match(r"^\s*([A-Za-z0-9_-]+)\s*:\s*(.+?)\s*$", raw_line)
+                if not m_kv:
+                    continue
+                k = m_kv.group(1).lower()
+                v = m_kv.group(2).strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                    v = v[1:-1].strip()
+                if not v:
+                    continue
+                if k == "title" and not fm_title:
+                    fm_title = v
+                elif k in ("description", "summary", "og:description") and not fm_description:
+                    fm_description = v
+                elif k in ("canonical", "canonical_url") and not canonical_url:
+                    canonical_url = urllib.parse.urljoin(base_url, v)
+                elif k in ("robots", "noai"):
+                    meta_robots.append(f"{k}:{v}")
+
+    headings: list[dict[str, str]] = []
+    links: list[dict[str, str]] = []
+    quote_lines: list[str] = []
+    first_para_lines: list[str] = []
+    first_list_desc = ""
+
+    in_fence = False
+    fence_marker = ""
+    collecting_quote = False
+    quote_done = False
+    collecting_para = False
+    para_done = False
+
+    link_pattern = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+['\"][^'\"]*['\"])?\)")
+    heading_pattern = re.compile(r"^\s{0,3}(#{1,3})\s+(.+?)\s*#*\s*$")
+    fence_pattern = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+
+    for line in body.split("\n"):
+        stripped = line.strip()
+        m_fence = fence_pattern.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_marker = marker[0] * len(marker)
+            elif stripped.startswith(fence_marker[0] * len(fence_marker)):
+                in_fence = False
+                fence_marker = ""
+            if collecting_quote:
+                quote_done = True
+                collecting_quote = False
+            if collecting_para:
+                para_done = True
+                collecting_para = False
+            continue
+
+        if in_fence:
+            continue
+
+        if len(links) < 60 and "[" in line and "](" in line:
+            for m_lk in link_pattern.finditer(line):
+                lbl = _strip_inline_md(m_lk.group(1))
+                raw_href = m_lk.group(2).strip().strip("<>")
+                if not lbl or not raw_href or raw_href.lower().startswith(("javascript:", "mailto:", "tel:", "data:", "#")):
+                    continue
+                resolved = urllib.parse.urljoin(base_url, raw_href)
+                links.append({"text": lbl[:90], "url": resolved})
+                if len(links) >= 60:
+                    break
+
+        m_h = heading_pattern.match(line)
+        if m_h:
+            lvl = f"h{len(m_h.group(1))}"
+            htxt = _strip_inline_md(m_h.group(2))
+            if htxt:
+                headings.append({"level": lvl, "text": htxt})
+            if collecting_quote:
+                quote_done = True
+                collecting_quote = False
+            if collecting_para:
+                para_done = True
+                collecting_para = False
+            continue
+
+        if not stripped:
+            if collecting_quote:
+                quote_done = True
+                collecting_quote = False
+            if collecting_para:
+                para_done = True
+                collecting_para = False
+            continue
+
+        if stripped.startswith(">"):
+            q_txt = stripped.lstrip(">").strip()
+            if not quote_done and q_txt:
+                collecting_quote = True
+                quote_lines.append(q_txt)
+            continue
+        elif collecting_quote:
+            quote_done = True
+            collecting_quote = False
+
+        if re.match(r"^(?:---+|\*\*\*+|___+)$", stripped) or stripped.startswith(("<!--", "<", "![", "|")):
+            if collecting_para:
+                para_done = True
+                collecting_para = False
+            continue
+
+        if re.match(r"^(?:[-*+]|\d+\.)\s+", stripped):
+            if collecting_para:
+                para_done = True
+                collecting_para = False
+            if not first_list_desc:
+                item_body = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", stripped)
+                first_list_desc = _strip_inline_md(item_body)
+            continue
+
+        if not para_done:
+            collecting_para = True
+            first_para_lines.append(stripped)
+
+    h1_title = next((h["text"] for h in headings if h["level"] == "h1"), "")
+    any_heading_title = headings[0]["text"] if headings else ""
+    title = (h1_title or fm_title or any_heading_title).strip()
+
+    quote_desc = _strip_inline_md(" ".join(quote_lines))
+    para_desc = _strip_inline_md(" ".join(first_para_lines))
+    raw_desc = (fm_description or quote_desc or para_desc or first_list_desc).strip()
+    if len(raw_desc) > 420:
+        cut = raw_desc[:417].rsplit(" ", 1)[0].rstrip(",;:-")
+        meta_description = f"{cut}..." if cut else raw_desc[:420]
+    else:
+        meta_description = raw_desc
+
+    full_clean_md = re.sub(r"\n{3,}", "\n\n", body.strip())
+    return title, meta_description, canonical_url, headings, links, meta_robots, full_clean_md
 
 
 def _normalize_url(raw_url: str) -> str:
@@ -1137,24 +1510,56 @@ def audit_single_url(
         del p_body
         return _ssrf_blocked_result(url, parsed.netloc, checked_at, str(accept_md_info["ssrf_blocked_reason"]))
 
-    # 4. Parse raw HTML and release raw body immediately to preserve 256MB memory envelope
-    parser = _RawHtmlAuditor(url)
-    try:
-        parser.feed(p_body)
-        parser.close()
-        del p_body
-        title = re.sub(r"\s+", " ", "".join(parser.title_parts)).strip()
-        meta_description = parser.meta_description
-        canonical_url = parser.canonical_url
-        json_ld_types = sorted(set(parser.json_ld_types))
-        headings = list(parser.headings)
-        links = list(parser.links)
-        meta_robots = list(parser.meta_robots)
-        clean_md = parser.build_markdown(max_chars=MAX_CLEAN_MARKDOWN_CHARS) if include_clean_markdown else ""
-    finally:
-        parser.release()
+    # 4. Parse response body (native Markdown vs raw HTML) and release raw body immediately for 256MB RAM envelope
+    effective_url = p_headers.get("x-final-url") or url
+    p_ctype_raw = p_headers.get("content-type", "").strip()
+    p_ctype_low = p_ctype_raw.lower()
+    is_native_markdown = p_ctype_low.startswith("text/markdown") or p_ctype_low.startswith("text/x-markdown")
 
-    est_tokens = max(1, len(clean_md) // 4) if clean_md else 0
+    if is_native_markdown and 200 <= p_status < 300 and not accept_md_info.get("checked"):
+        accept_md_info = {
+            **accept_md_info,
+            "checked": True,
+            "supported": True,
+            "http_status": p_status,
+            "content_type": p_ctype_raw,
+        }
+
+    if is_native_markdown:
+        (
+            title,
+            meta_description,
+            canonical_url,
+            headings,
+            links,
+            meta_robots,
+            full_clean_md,
+        ) = _parse_native_markdown(p_body, effective_url)
+        del p_body
+        json_ld_types: list[str] = []
+    else:
+        parser = _RawHtmlAuditor(effective_url)
+        try:
+            parser.feed(p_body)
+            parser.close()
+            del p_body
+            title = re.sub(r"\s+", " ", "".join(parser.title_parts)).strip()
+            meta_description = parser.meta_description
+            canonical_url = parser.canonical_url
+            json_ld_types = sorted(set(parser.json_ld_types))
+            headings = list(parser.headings)
+            links = list(parser.links) or list(parser._chrome_links)
+            meta_robots = list(parser.meta_robots)
+            full_clean_md = parser.build_markdown(max_chars=None)
+        finally:
+            parser.release()
+
+    full_md_len = len(full_clean_md)
+    est_tokens = max(1, full_md_len // 4) if full_md_len else 0
+    content_fp = hashlib.sha256(f"{title}\n{meta_description}\n{full_clean_md}".encode("utf-8")).hexdigest()[:16]
+    clean_md = full_clean_md[:MAX_CLEAN_MARKDOWN_CHARS] if include_clean_markdown else ""
+    del full_clean_md
+
     x_robots = p_headers.get("x-robots-tag", "")
     directives_blob = (" ".join(meta_robots) + " " + x_robots).lower()
     noai_active = any(tok in directives_blob for tok in ("noai", "noimageai", "noindex"))
@@ -1169,20 +1574,27 @@ def audit_single_url(
         score += 10
     if llms_info.get("present"):
         score += 15 + (5 if llms_info.get("valid_spec") else 0)
-    if len(clean_md) >= 200:
+    if full_md_len >= 200:
         score += 10
-    if json_ld_types:
+    if json_ld_types or (is_native_markdown and bool(headings or full_md_len >= 80)):
         score += 5
-    if title and meta_description:
+    if (title and meta_description) or (is_native_markdown and bool(title) and full_md_len >= 80):
         score += 5
     score = min(100, score)
 
+    norm_target_url = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{parsed.path or '/'}" + (
+        f"?{parsed.query}" if parsed.query else ""
+    )
     fingerprint_payload = json.dumps(
         {
+            "url": norm_target_url,
+            "domain": parsed.netloc.lower(),
             "http_status": p_status,
             "ai_bots_allowed": ai_bots_allowed,
             "llms_txt_present": bool(llms_info.get("present")),
             "noai_directive_active": noai_active,
+            "accept_markdown_supported": bool(accept_md_info.get("supported")),
+            "content_sha256": content_fp,
         },
         sort_keys=True,
     )
@@ -1194,6 +1606,7 @@ def audit_single_url(
         "checked_at": checked_at,
         "status": "audited",
         "http_status": p_status,
+        "content_type": p_ctype_raw,
         "snapshot_sha256": snap_hash,
         "ai_readiness_score_100": score,
         "robots_txt_present": robots_present,
@@ -1208,7 +1621,7 @@ def audit_single_url(
             "canonical_url": canonical_url,
             "json_ld_types": json_ld_types,
             "h1_h3_count": len(headings),
-            "js_only_empty_shell_warning": len(clean_md) < 80,
+            "js_only_empty_shell_warning": full_md_len < 80,
         },
         "estimated_llm_tokens": est_tokens,
     }
@@ -1524,7 +1937,11 @@ def build_agency_geo_report(results: list[dict[str, Any]], *, monitor_key: str =
         recs.append("Deploy the generated `LLMS_TXT` KV artifact to `/llms.txt` (or `/.well-known/llms.txt`) for domains missing a machine-readable index.")
     if any(((r.get("raw_html_metadata") or {}).get("js_only_empty_shell_warning")) for r in audited):
         recs.append("Enable Server-Side Rendering (SSR) or static prerendering for pages flagged with `js_only_empty_shell_warning` (<80 chars raw non-JS content).")
-    if any(not ((r.get("raw_html_metadata") or {}).get("json_ld_types")) for r in audited):
+    if any(
+        not ((r.get("raw_html_metadata") or {}).get("json_ld_types"))
+        and not str(r.get("content_type") or "").lower().startswith(("text/markdown", "text/x-markdown"))
+        for r in audited
+    ):
         recs.append("Add Schema.org JSON-LD (`Organization`, `Article`, `Product`, or `SoftwareApplication`) to improve LLM entity grounding.")
     if any((r.get("accept_markdown") or {}).get("checked") and not (r.get("accept_markdown") or {}).get("supported") for r in audited):
         recs.append("Consider enabling `Accept: text/markdown` content negotiation (e.g., Cloudflare Markdown for Agents) to lower crawler token overhead.")

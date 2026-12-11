@@ -473,6 +473,188 @@ class AiReadinessMonitorTests(unittest.TestCase):
         urls = discover_sitemap_urls("https://acme.dev", max_urls=10, fetcher=fake_fetch)
         self.assertEqual(urls, ["https://acme.dev", "https://acme.dev/docs", "https://acme.dev/pricing"])
 
+    def test_native_text_markdown_response_parsed_without_html_corruption_and_scores_100(self) -> None:
+        md_doc = (
+            "# Apify Documentation\n\n"
+            "> Apify is the cloud platform for web scraping, browser automation, and AI agent infrastructure.\n\n"
+            "## Apify API\n\n"
+            "- [API Reference](/api/v2): Manage Actors, runs, datasets, and key-value stores.\n"
+            "- [JavaScript Client](https://docs.apify.dev/sdk/js): Official Node.js & TypeScript SDK.\n\n"
+            "### Python Example\n\n"
+            "```python\n"
+            "# Python comment inside code fence must NOT be counted as an H1 heading\n"
+            "client = ApifyClient('TOKEN')\n"
+            "```\n\n"
+            + ("Detailed machine-readable documentation paragraph for AI agents. " * 140)
+        )
+
+        def fake_fetch(
+            url: str,
+            timeout: float = 10.0,
+            headers: dict[str, str] | None = None,
+        ) -> tuple[int, dict[str, str], str]:
+            if url.endswith("/robots.txt"):
+                return 200, {"content-type": "text/plain"}, "User-agent: *\nAllow: /\n"
+            if url.endswith("/llms.txt"):
+                return (
+                    200,
+                    {"content-type": "text/plain; charset=utf-8"},
+                    "# Apify Docs\n\n> Summary\n\n- [API](https://docs.apify.dev/api/v2)\n",
+                )
+            return 200, {"content-type": "text/markdown; charset=utf-8"}, md_doc
+
+        res = audit_single_url("https://docs.apify.dev", fetcher=fake_fetch)
+        self.assertEqual(res["status"], "audited")
+        self.assertEqual(res["ai_readiness_score_100"], 100)
+        self.assertEqual(res["raw_html_metadata"]["title"], "Apify Documentation")
+        self.assertIn("cloud platform for web scraping", res["raw_html_metadata"]["meta_description"])
+        self.assertEqual(res["raw_html_metadata"]["h1_h3_count"], 3)
+        self.assertFalse(res["raw_html_metadata"]["js_only_empty_shell_warning"])
+        self.assertGreater(res["estimated_llm_tokens"], 1500)
+        self.assertEqual(len(res["clean_markdown"]), MAX_CLEAN_MARKDOWN_CHARS)
+        self.assertGreater(len(res["clean_markdown"].splitlines()), 8)
+        self.assertIn("## Apify API", res["clean_markdown"])
+        self.assertIn("[API Reference](https://docs.apify.dev/api/v2)", res["generated_llms_txt"])
+        self.assertIn("[JavaScript Client](https://docs.apify.dev/sdk/js)", res["generated_llms_txt"])
+
+        report = build_agency_geo_report([res])
+        self.assertNotIn("Add Schema.org JSON-LD", report)
+
+    def test_native_x_markdown_frontmatter_title_and_description(self) -> None:
+        md_frontmatter = (
+            "---\n"
+            'title: "Mintlify Agent Guide"\n'
+            "description: 'Build reliable tool-calling workflows with native Markdown.'\n"
+            "canonical: /guides/agents\n"
+            "---\n\n"
+            "## Quickstart\n\n"
+            "Connect your agent to [Remote MCP](/mcp/quickstart) in under two minutes.\n"
+        )
+
+        def fake_fetch(url: str, timeout: float = 10.0) -> tuple[int, dict[str, str], str]:
+            if url.endswith("/robots.txt"):
+                return 200, {"content-type": "text/plain"}, "User-agent: *\nAllow: /\n"
+            if url.endswith(("/llms.txt", "/.well-known/llms.txt")):
+                return 404, {}, ""
+            return 200, {"content-type": "text/x-markdown"}, md_frontmatter
+
+        res = audit_single_url("https://mint.example/docs", fetcher=fake_fetch)
+        self.assertEqual(res["raw_html_metadata"]["title"], "Mintlify Agent Guide")
+        self.assertEqual(
+            res["raw_html_metadata"]["meta_description"],
+            "Build reliable tool-calling workflows with native Markdown.",
+        )
+        self.assertEqual(res["raw_html_metadata"]["canonical_url"], "https://mint.example/guides/agents")
+        self.assertEqual(res["raw_html_metadata"]["h1_h3_count"], 1)
+        self.assertTrue(res["accept_markdown"]["supported"])
+        self.assertNotIn("title:", res["clean_markdown"])
+        self.assertIn("## Quickstart", res["clean_markdown"])
+        self.assertIn("[Remote MCP](https://mint.example/mcp/quickstart)", res["generated_llms_txt"])
+
+    def test_html_chrome_stripping_preserves_head_metadata_main_article_links_and_lists(self) -> None:
+        html = (
+            "<!doctype html><html><head>"
+            "<title>Cloud Platform Docs</title>"
+            "<meta name='description' content='Production cloud documentation for AI engineers.'/>"
+            "<link rel='canonical' href='/docs/overview'/>"
+            "<script type='application/ld+json'>{\"@type\":\"TechArticle\"}</script>"
+            "</head><body>"
+            "<header class='site-header'><nav><a href='/login'>Login</a><button>Under attack?</button></nav>"
+            "<div>English español français Deutsch 日本語</div></header>"
+            "<div role='navigation'><h3>Navigation</h3><ul><li>Theme Auto Light Dark</li></ul></div>"
+            "<aside class='sidebar'>Sidebar promo noise</aside>"
+            "<main><article>"
+            "<header><h1>Platform Overview</h1><nav>Breadcrumb Home &gt; Docs</nav></header>"
+            "<p>Deploy globally with <a href='/workers'>Edge Workers</a> and zero cold starts.</p>"
+            "<ul>"
+            "<li><a href='/kv'>KV Storage</a>: Low-latency global key-value state</li>"
+            "<li><a href='https://cloud.example/queues'>Queues</a>: Guaranteed background delivery</li>"
+            "</ul>"
+            "<form action='/subscribe'><input type='email'/><button>Subscribe Newsletter</button></form>"
+            "</article></main>"
+            "<footer><p>Copyright 2026 Cloud Example Inc. All rights reserved.</p></footer>"
+            "</body></html>"
+        )
+
+        def fake_fetch(url: str, timeout: float = 10.0) -> tuple[int, dict[str, str], str]:
+            if url.endswith("/robots.txt"):
+                return 200, {"content-type": "text/plain"}, "User-agent: *\nAllow: /\n"
+            if url.endswith(("/llms.txt", "/.well-known/llms.txt")):
+                return 404, {}, ""
+            return 200, {"content-type": "text/html; charset=utf-8"}, html
+
+        res = audit_single_url("https://cloud.example", fetcher=fake_fetch)
+        meta = res["raw_html_metadata"]
+        self.assertEqual(meta["title"], "Cloud Platform Docs")
+        self.assertEqual(meta["meta_description"], "Production cloud documentation for AI engineers.")
+        self.assertEqual(meta["canonical_url"], "https://cloud.example/docs/overview")
+        self.assertEqual(meta["json_ld_types"], ["TechArticle"])
+
+        md = res["clean_markdown"]
+        for noise in (
+            "Under attack?",
+            "English español",
+            "Theme Auto Light Dark",
+            "Sidebar promo noise",
+            "Breadcrumb Home",
+            "Subscribe Newsletter",
+            "Copyright 2026",
+        ):
+            self.assertNotIn(noise, md)
+
+        self.assertIn("# Platform Overview", md)
+        self.assertIn("Deploy globally with [Edge Workers](https://cloud.example/workers) and zero cold starts.", md)
+        self.assertIn(
+            "- [KV Storage](https://cloud.example/kv): Low-latency global key-value state\n"
+            "- [Queues](https://cloud.example/queues): Guaranteed background delivery",
+            md,
+        )
+
+    def test_full_token_estimate_above_1500_and_distinct_snapshot_sha256_across_domains(self) -> None:
+        big_prose = "Deterministic token estimation sentence before 6000 character truncation. " * 220
+
+        def make_fetcher(brand: str, *, support_md: bool):
+            def _fetch(
+                url: str,
+                timeout: float = 10.0,
+                headers: dict[str, str] | None = None,
+            ) -> tuple[int, dict[str, str], str]:
+                if url.endswith("/robots.txt"):
+                    return 200, {"content-type": "text/plain"}, "User-agent: *\nAllow: /\n"
+                if url.endswith("/llms.txt"):
+                    return 200, {"content-type": "text/plain"}, f"# {brand}\n\n> Summary\n\n- [Docs]({url})\n"
+                if headers and "text/markdown" in headers.get("Accept", "") and support_md:
+                    return 200, {"content-type": "text/markdown"}, f"# {brand}\n"
+                return (
+                    200,
+                    {"content-type": "text/html"},
+                    f"<html><head><title>{brand}</title><meta name='description' content='{brand} docs'/></head>"
+                    f"<body><main><h1>{brand}</h1><p>{big_prose}</p></main></body></html>",
+                )
+
+            return _fetch
+
+        r_alpha = audit_single_url("https://alpha.example", fetcher=make_fetcher("Alpha", support_md=True))
+        r_beta = audit_single_url("https://beta.example", fetcher=make_fetcher("Beta", support_md=True))
+        r_alpha_no_md = audit_single_url("https://alpha.example", fetcher=make_fetcher("Alpha", support_md=False))
+
+        self.assertEqual(len(r_alpha["clean_markdown"]), MAX_CLEAN_MARKDOWN_CHARS)
+        self.assertGreater(r_alpha["estimated_llm_tokens"], 3500)
+        self.assertNotEqual(r_alpha["snapshot_sha256"], r_beta["snapshot_sha256"])
+        self.assertNotEqual(r_alpha["snapshot_sha256"], r_alpha_no_md["snapshot_sha256"])
+
+    def test_readme_uses_only_absolute_links_for_apify_store_rendering(self) -> None:
+        import re
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        targets = re.findall(r"\[[^\]]+\]\(([^)]+)\)", readme)
+        self.assertGreater(len(targets), 10)
+        for link in targets:
+            self.assertTrue(
+                link.startswith(("https://", "#")),
+                msg=f"Relative link in README.md breaks on Apify Store: {link!r}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,9 +24,9 @@ Run an automated **GEO Audit (Generative Engine Optimization)**, **AEO (Answer E
 
 ## Live 2026 Empirical Benchmark (100 Curated Tech/AI/Web Domains, Not a Traffic-Ranked Top-100)
 
-> **Curated cohort, not the web at large.** The 100 domains were hand-picked (10 categories x 10: AI labs, agent platforms, cloud, docs, devtools, data/auth, registries, fintech, SaaS, media) and skew heavily toward developer/AI-friendly sites. This is **not** a Tranco/CrUX-ranked list; do not generalise the averages below. Bot-walled sites are excluded from scores, which most likely biases results upward. Read [`Cohort & Limitations`](./BENCHMARK_2026.md#1-cohort--limitations) first.
+> **Curated cohort, not the web at large.** The 100 domains were hand-picked (10 categories x 10: AI labs, agent platforms, cloud, docs, devtools, data/auth, registries, fintech, SaaS, media) and skew heavily toward developer/AI-friendly sites. This is **not** a Tranco/CrUX-ranked list; do not generalise the averages below. Bot-walled sites are excluded from scores, which most likely biases results upward. Read [`Cohort & Limitations`](https://github.com/tuan10208-prog/ai-readiness-drift-monitor/blob/main/BENCHMARK_2026.md#1-cohort--limitations) first.
 >
-> **Measured `2026-12-10T18:02:48Z`-`18:03:48Z` UTC** (`v1.2.0`, `<= 1 req/s/host`, zero sitemap crawling, DNS-over-HTTPS). Read **[`BENCHMARK_2026.md`](./BENCHMARK_2026.md)** | raw dataset **[`BENCHMARK_2026.csv`](./BENCHMARK_2026.csv)** | Run on **[Apify Store](https://apify.com/aurelia-labs/ai-readiness-drift-monitor)** (maker disclosure: we sell the hosted version of this tool).
+> **Measured `2026-12-10T18:02:48Z`-`18:03:48Z` UTC** (`v1.2.0`, `<= 1 req/s/host`, zero sitemap crawling, DNS-over-HTTPS). Read **[`BENCHMARK_2026.md`](https://github.com/tuan10208-prog/ai-readiness-drift-monitor/blob/main/BENCHMARK_2026.md)** | raw dataset **[`BENCHMARK_2026.csv`](https://github.com/tuan10208-prog/ai-readiness-drift-monitor/blob/main/BENCHMARK_2026.csv)** | Run on **[Apify Store](https://apify.com/aurelia-labs/ai-readiness-drift-monitor)** (maker disclosure: we sell the hosted version of this tool).
 > Of `100` domains: **`90` scored**; `10` excluded - `7` bot-walled (`403`; never bypassed, never scored), `2` local-network artefacts (`bbc.com`, `medium.com`: the measuring network's DNS sinkholes them and connections reset), `1` TLS failure (`wired.com`: certificate does not cover the apex name). Across the `90` scored domains of this cohort: mean score `89.4 / 100` (median `95.0`), `66.7%` (`60/90`) deploy `llms.txt`, `31.1%` (`28/90`) answer `Accept: text/markdown`.
 
 **Sample rows** (scores re-measured on 2026-12-10; the previous README table showed values 10 points lower - e.g. `90 / 100` for `antigravity.google` - which could not be reproduced: re-running the unchanged v1.1.0 scoring code today (git `e4bffcb`) yields the same `100 / 95 / 95 / 90 / 75` as v1.2.0, so the engine change did not move them and the old figures were stale):
@@ -38,6 +38,8 @@ Run an automated **GEO Audit (Generative Engine Optimization)**, **AEO (Answer E
 | `https://nodejs.org` | **95 / 100** | ✅ Yes | 70 | ❌ No | ✅ Allowed | ✅ Allowed | ✅ Allowed |
 | `https://docs.apify.com` | **90 / 100** | ✅ Yes | 143 | ✅ Yes | ✅ Allowed | ✅ Allowed | ✅ Allowed |
 | `https://docs.python.org` | **75 / 100** | ❌ Missing | 0 | ❌ No | ✅ Allowed | ✅ Allowed | ✅ Allowed |
+
+*(Note: In the `2026-12-10` benchmark run above, origins serving native `Content-Type: text/markdown` by default — such as `https://docs.apify.com` — were routed through the HTML parser and scored `90 / 100`; with native `text/markdown` parsing now enabled in `src/engine.py`, `https://docs.apify.com` scores **`100 / 100`** live.)*
 
 ---
 
@@ -113,24 +115,24 @@ Or bridge via `mcp-remote` if your client requires a local stdio command:
 
 Or install automatically with the Apify CLI (`apify mcp install cursor` / `apify mcp install claude`) or customize your endpoint at **[mcp.apify.com](https://mcp.apify.com/)**. Once connected, ask your AI agent to run a GEO Audit, AEO check, SEO technical audit, or generate `llms.txt` using `aurelia-labs/ai-readiness-drift-monitor`.
 
-### Option B: Official MCP Registry (`server.json` & GitHub OIDC)
+### Option B: Official MCP Registry Manifest (`server.json` & GitHub OIDC Template)
 
-This repository publishes its Streamable HTTP remote manifest (`server.json`, schema `2025-12-11`) to the Official MCP Registry under **`io.github.tuan10208-prog/ai-readiness-drift-monitor`** via GitHub OIDC (workflow template at [`templates/github-workflows/publish-mcp.yml`](templates/github-workflows/publish-mcp.yml); copy to `.github/workflows/publish-mcp.yml` when enabling GitHub Actions OIDC):
+The hosted Actor and remote MCP server are **live today** on **[Apify Store](https://apify.com/aurelia-labs/ai-readiness-drift-monitor)** and **Apify Hosted MCP** (`https://mcp.apify.com?tools=aurelia-labs/ai-readiness-drift-monitor`). For Official MCP Registry submission, this repository includes a validated `2025-12-11` Streamable HTTP manifest ([`server.json`](https://github.com/tuan10208-prog/ai-readiness-drift-monitor/blob/main/server.json)) for **`io.github.tuan10208-prog/ai-readiness-drift-monitor`** and a ready-to-enable GitHub OIDC workflow template at [`templates/github-workflows/publish-mcp.yml`](https://github.com/tuan10208-prog/ai-readiness-drift-monitor/blob/main/templates/github-workflows/publish-mcp.yml) (copy to `.github/workflows/publish-mcp.yml` when enabling GitHub Actions OIDC publishing):
 
-- **Registry Endpoint:** `https://registry.modelcontextprotocol.io/v0.1/servers?search=ai-readiness-drift-monitor`
-- **Remote Transport:** `streamable-http` -> `https://mcp.apify.com?tools=aurelia-labs/ai-readiness-drift-monitor` (OAuth / optional token without mandatory static headers)
+- **Live Remote MCP Transport (`streamable-http`):** `https://mcp.apify.com?tools=aurelia-labs/ai-readiness-drift-monitor` (OAuth / optional token without mandatory static headers)
+- **Manifest Package ID (`server.json`):** `io.github.tuan10208-prog/ai-readiness-drift-monitor`
 
 ## Pricing (Pay-Per-Event): What You Are Actually Charged For
 
-Billing on Apify Store is per **audited domain** (registrable domain, e.g. `docs.acme.dev` and `www.acme.dev` are both `acme.dev`), not per page:
+Billing on Apify Store is per **audited domain** (registrable domain, e.g. `docs.acme.dev` and `www.acme.dev` are both `acme.dev`), with per-page overage active only beyond the first 10 pages of the same domain:
 
 | Event | Price | When it is charged |
 |---|---:|---|
 | `domain_audited` | **$0.01** | Once per registrable domain per run (your main domain plus each distinct domain in `competitorUrls`), on its first successfully audited page. Includes the first 10 audited pages of that domain. |
-| `page_audited` | **$0.001** | Per audited page **beyond the first 10 pages of the same domain**, and only once this event is enabled in the Actor's `pricingInfos`. Until then pages 11+ are audited and delivered at no extra cost. |
+| `page_audited` | **$0.001** | Active on Apify Store: charged per audited page **beyond the first 10 pages of the same domain** (pages 11+). Single-URL and `<=10`-page domain audits incur `$0` in `page_audited` charges. |
 | WAF / CAPTCHA / blocked results | **$0** | Never charged (`status: "blocked_by_waf_or_captcha"`). |
 
-So a 200-page sitemap of one domain costs `$0.01` (plus `$0.001 × 190` only when `page_audited` is enabled); five distinct domains cost `$0.05`.
+So auditing up to 10 pages of one domain costs `$0.01`; a full 200-page sitemap of one domain costs `$0.20` (`$0.01` + `190 × $0.001`); five distinct domains (1–10 pages each) cost `$0.05`.
 
 Budget safety: the Actor charges **before** it writes each result, so it never delivers billable output you were not charged for. If your max-charge budget can no longer cover the next charge, the run stops cleanly there. Pages that need no further charge – for example pages 2–10 of a domain you already paid for – are still audited and delivered.
 
@@ -142,4 +144,4 @@ Competitor benchmarking: `competitorUrls` is an optional array input; each disti
 
 ## License
 
-[MIT License](LICENSE)
+[MIT License](https://github.com/tuan10208-prog/ai-readiness-drift-monitor/blob/main/LICENSE)
