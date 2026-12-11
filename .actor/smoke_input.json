@@ -1,0 +1,8 @@
+{
+  "urls": [
+    "https://docs.python.org"
+  ],
+  "crawlSitemapUrls": false,
+  "generateLlmsTxt": true,
+  "includeCleanMarkdown": true
+}

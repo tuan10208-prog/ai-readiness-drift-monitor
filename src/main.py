@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Apify Pay-Per-Event Actor & Local CLI Entrypoint for AI-Readiness Drift Monitor."""
+"""Apify Pay-Per-Event Actor & Local CLI Entrypoint for AI-Readiness Drift Monitor (v1.2.0)."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+import inspect
 import ipaddress
 import json
 from pathlib import Path
@@ -14,7 +16,20 @@ import sys
 from typing import Any
 import urllib.parse
 
-from .engine import _normalize_url, audit_single_url, discover_sitemap_urls
+from .engine import (
+    HostBootstrapCache,
+    HostConcurrencyLimiter,
+    MAX_CONCURRENT_WORKERS,
+    MAX_HOST_CONCURRENCY,
+    MAX_LLMS_FULL_BYTES,
+    _normalize_url,
+    audit_single_url,
+    audit_urls_concurrent,
+    build_agency_geo_report,
+    build_kv_llms_full_txt,
+    build_kv_llms_txt,
+    discover_sitemap_urls,
+)
 
 _MULTI_TENANT_SUFFIXES: tuple[str, ...] = (
     "github.io",
@@ -73,6 +88,22 @@ _CCTLD_SECOND_LEVEL_LABELS: frozenset[str] = frozenset(
 def _safe_kv_key(monitor_key: str, target_url: str) -> str:
     clean = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{monitor_key}__{target_url}")
     return clean[:120]
+
+
+def _snapshot_payload(res: dict[str, Any]) -> dict[str, Any]:
+    """Serialize compact snapshot preserving all v1.0/v1.1 keys plus additive v1.2 signals."""
+    snap: dict[str, Any] = {
+        "schema_version": "1.2",
+        "checked_at": res["checked_at"],
+        "http_status": res["http_status"],
+        "ai_bots_allowed": res["ai_bots_allowed"],
+        "llms_txt_present": bool((res.get("llms_txt") or {}).get("present")),
+        "noai_directive_active": res["noai_directive_active"],
+    }
+    am = res.get("accept_markdown")
+    if isinstance(am, Mapping) and am.get("checked"):
+        snap["accept_markdown_supported"] = bool(am.get("supported"))
+    return snap
 
 
 def extract_registrable_domain(raw_url: str) -> str:
@@ -248,6 +279,41 @@ def _parse_charge_result(charge_res: Any) -> tuple[int, bool]:
     return charged_count, limit_reached
 
 
+def _supports_kwarg(fn: Callable[..., Any], kwarg_name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for name, param in sig.parameters.items():
+        if name == kwarg_name or param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+    return False
+
+
+async def _write_default_kv(
+    actor_obj: Any,
+    default_kvs: Any,
+    key: str,
+    value: str,
+    content_type: str,
+) -> None:
+    """Persist run output artifacts in the default Key-Value Store (compatible with real Apify Actor and mocks)."""
+    set_fn = getattr(actor_obj, "set_value", None)
+    if callable(set_fn):
+        if _supports_kwarg(set_fn, "content_type"):
+            await set_fn(key, value, content_type=content_type)
+        else:
+            await set_fn(key, value)
+        return
+    if default_kvs is not None:
+        kvs_set = getattr(default_kvs, "set_value", None)
+        if callable(kvs_set):
+            if _supports_kwarg(kvs_set, "content_type"):
+                await kvs_set(key, value, content_type=content_type)
+            else:
+                await kvs_set(key, value)
+
+
 async def _run_actor_session(
     actor_obj: Any,
     *,
@@ -292,79 +358,176 @@ async def _run_actor_session(
     page_audited_enabled = "page_audited" in configured_events
     log = getattr(actor_obj, "log", None)
 
-    kvs = await actor_obj.open_key_value_store(name="ai-readiness-snapshots")
+    snapshot_kvs = await actor_obj.open_key_value_store(name="ai-readiness-snapshots")
+    default_kvs = None
+    if not callable(getattr(actor_obj, "set_value", None)):
+        default_kvs = await actor_obj.open_key_value_store()
+
     # Events whose budget cannot cover another charge. `event_charge_limit_reached` is per event:
     # it means "no further <event>" - NOT "the whole budget is gone". Pages that need no further
     # charge (e.g. pages 2-10 of an already-paid domain) are still audited and delivered.
     exhausted_events: set[str] = set()
     stop_due_to_limit = False
+    pushed_results: list[dict[str, Any]] = []
+
+    host_cache = HostBootstrapCache()
+    limiter = HostConcurrencyLimiter(MAX_HOST_CONCURRENCY)
+    accepts_host_cache = _supports_kwarg(audit_fn, "host_cache")
 
     def _warn(message: str) -> None:
         if log and hasattr(log, "warning"):
             log.warning(message)
 
-    for domain_key, domain_urls in grouped_urls.items():
-        if charging_enabled and "domain_audited" in exhausted_events:
-            _warn(f"domain_audited budget exhausted; skipping {domain_key} and remaining domains.")
-            break
+    def _run_one_sync(raw_url: str, prev_snap: Any) -> dict[str, Any]:
+        sem = limiter.semaphore_for(raw_url)
+        with sem:
+            kwargs: dict[str, Any] = {
+                "previous_snapshot": prev_snap if isinstance(prev_snap, dict) else None,
+                "generate_llms_txt": gen_llms,
+                "include_clean_markdown": inc_md,
+            }
+            if accepts_host_cache:
+                kwargs["host_cache"] = host_cache
+            return audit_fn(raw_url, **kwargs)
 
-        domain_charged = False
-        audited_pages_in_domain = 0
+    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_WORKERS) as executor:
+        async def _audit_batch(items: list[tuple[str, Any]]) -> list[dict[str, Any]]:
+            if not items:
+                return []
+            futures = [asyncio.wrap_future(executor.submit(_run_one_sync, u, ps)) for u, ps in items]
+            return list(await asyncio.gather(*futures))
 
-        for raw_url in domain_urls:
-            target_slug = re.sub(r"^https?://", "", raw_url.strip())
-            kv_key = _safe_kv_key(monitor_key, target_slug)
-            prev_snap = await kvs.get_value(kv_key)
-            res = audit_fn(
-                raw_url,
-                previous_snapshot=prev_snap if isinstance(prev_snap, dict) else None,
-                generate_llms_txt=gen_llms,
-                include_clean_markdown=inc_md,
-            )
-
+        async def _deliver_result(kv_key: str, res: dict[str, Any]) -> None:
             if res.get("status") == "audited":
-                audited_pages_in_domain += 1
-                event_to_charge: str | None = None
-                if not domain_charged:
-                    event_to_charge = "domain_audited"
-                elif audited_pages_in_domain >= 11 and page_audited_enabled:
-                    event_to_charge = "page_audited"
+                await snapshot_kvs.set_value(kv_key, _snapshot_payload(res))
+            await actor_obj.push_data(res)
+            pushed_results.append(res)
 
-                if event_to_charge is not None and charging_enabled:
-                    if event_to_charge in exhausted_events:
-                        _warn(f"{event_to_charge} budget exhausted before {raw_url}; stopping run.")
-                        stop_due_to_limit = True
+        if not charging_enabled:
+            # Free tier: run all URLs across all domains concurrently (ThreadPoolExecutor(8) + Semaphore(2)/host)
+            flat_items: list[tuple[str, str]] = []
+            for domain_urls in grouped_urls.values():
+                for raw_url in domain_urls:
+                    target_slug = re.sub(r"^https?://", "", raw_url.strip())
+                    flat_items.append((raw_url, _safe_kv_key(monitor_key, target_slug)))
+            prev_snaps = await asyncio.gather(*(snapshot_kvs.get_value(k) for _, k in flat_items))
+            results = await _audit_batch([(u, ps) for (u, _), ps in zip(flat_items, prev_snaps)])
+            for (_, kv_key), res in zip(flat_items, results):
+                await _deliver_result(kv_key, res)
+        else:
+            for domain_key, domain_urls in grouped_urls.items():
+                if "domain_audited" in exhausted_events:
+                    _warn(f"domain_audited budget exhausted; skipping {domain_key} and remaining domains.")
+                    break
+
+                domain_charged = False
+                audited_pages_in_domain = 0
+                idx = 0
+                total = len(domain_urls)
+
+                # Phase 1: probe sequentially until first audited page covers `domain_audited`
+                while idx < total and not domain_charged:
+                    raw_url = domain_urls[idx]
+                    idx += 1
+                    target_slug = re.sub(r"^https?://", "", raw_url.strip())
+                    kv_key = _safe_kv_key(monitor_key, target_slug)
+                    prev_snap = await snapshot_kvs.get_value(kv_key)
+                    res = (await _audit_batch([(raw_url, prev_snap)]))[0]
+
+                    if res.get("status") == "audited":
+                        audited_pages_in_domain += 1
+                        if "domain_audited" in exhausted_events:
+                            _warn(f"domain_audited budget exhausted before {raw_url}; stopping run.")
+                            stop_due_to_limit = True
+                            break
+                        # Charge before push_data so exhausted user limits stop without unbilled output.
+                        charge_res = await actor_obj.charge(event_name="domain_audited", count=1)
+                        charged_count, limit_reached = _parse_charge_result(charge_res)
+                        if limit_reached:
+                            exhausted_events.add("domain_audited")
+                        if charged_count == 0:
+                            exhausted_events.add("domain_audited")
+                            _warn(f"Charge limit reached before pushing {raw_url} (domain_audited); stopping run.")
+                            stop_due_to_limit = True
+                            break
+                        domain_charged = True
+
+                    await _deliver_result(kv_key, res)
+
+                if stop_due_to_limit:
+                    break
+
+                # Phase 2: audit remaining pages of this paid domain concurrently in bounded waves
+                while idx < total:
+                    if not page_audited_enabled:
+                        wave_end = total
+                    elif audited_pages_in_domain < 10:
+                        free_slots = 10 - audited_pages_in_domain
+                        wave_end = min(total, idx + free_slots)
+                    else:
+                        if "page_audited" in exhausted_events:
+                            _warn(f"page_audited budget exhausted before {domain_urls[idx]}; stopping run.")
+                            stop_due_to_limit = True
+                            break
+                        wave_end = min(total, idx + MAX_CONCURRENT_WORKERS)
+
+                    wave_urls = domain_urls[idx:wave_end]
+                    idx = wave_end
+                    wave_keys = [
+                        _safe_kv_key(monitor_key, re.sub(r"^https?://", "", u.strip()))
+                        for u in wave_urls
+                    ]
+                    wave_snaps = await asyncio.gather(*(snapshot_kvs.get_value(k) for k in wave_keys))
+                    wave_results = await _audit_batch(list(zip(wave_urls, wave_snaps)))
+
+                    for raw_url, kv_key, res in zip(wave_urls, wave_keys, wave_results):
+                        if res.get("status") == "audited":
+                            audited_pages_in_domain += 1
+                            if audited_pages_in_domain >= 11 and page_audited_enabled:
+                                if "page_audited" in exhausted_events:
+                                    _warn(f"page_audited budget exhausted before {raw_url}; stopping run.")
+                                    stop_due_to_limit = True
+                                    break
+                                charge_res = await actor_obj.charge(event_name="page_audited", count=1)
+                                charged_count, limit_reached = _parse_charge_result(charge_res)
+                                if limit_reached:
+                                    exhausted_events.add("page_audited")
+                                if charged_count == 0:
+                                    exhausted_events.add("page_audited")
+                                    _warn(f"Charge limit reached before pushing {raw_url} (page_audited); stopping run.")
+                                    stop_due_to_limit = True
+                                    break
+                        await _deliver_result(kv_key, res)
+
+                    if stop_due_to_limit:
                         break
-                    # Charge before push_data so exhausted user limits stop without unbilled output.
-                    charge_res = await actor_obj.charge(event_name=event_to_charge, count=1)
-                    charged_count, limit_reached = _parse_charge_result(charge_res)
-                    if limit_reached:
-                        exhausted_events.add(event_to_charge)
-                    if charged_count == 0:
-                        exhausted_events.add(event_to_charge)
-                        _warn(f"Charge limit reached before pushing {raw_url} ({event_to_charge}); stopping run.")
-                        stop_due_to_limit = True
-                        break
 
-                if event_to_charge == "domain_audited" or not charging_enabled:
-                    domain_charged = True
+                if stop_due_to_limit:
+                    break
 
-                await kvs.set_value(
-                    kv_key,
-                    {
-                        "checked_at": res["checked_at"],
-                        "http_status": res["http_status"],
-                        "ai_bots_allowed": res["ai_bots_allowed"],
-                        "llms_txt_present": bool((res.get("llms_txt") or {}).get("present")),
-                        "noai_directive_active": res["noai_directive_active"],
-                    },
-                )
-                await actor_obj.push_data(res)
-            else:
-                await actor_obj.push_data(res)
+    # Persist run-level Key-Value artifacts ONLY from already-billed/pushed items.
+    await _write_default_kv(
+        actor_obj,
+        default_kvs,
+        "LLMS_TXT",
+        build_kv_llms_txt(pushed_results),
+        "text/plain; charset=utf-8",
+    )
+    await _write_default_kv(
+        actor_obj,
+        default_kvs,
+        "LLMS_FULL_TXT",
+        build_kv_llms_full_txt(pushed_results, max_bytes=MAX_LLMS_FULL_BYTES),
+        "text/plain; charset=utf-8",
+    )
+    await _write_default_kv(
+        actor_obj,
+        default_kvs,
+        "AGENCY_GEO_REPORT.md",
+        build_agency_geo_report(pushed_results, monitor_key=monitor_key),
+        "text/markdown; charset=utf-8",
+    )
 
-        if stop_due_to_limit:
-            break
 
 async def run_apify_actor(
     *,
@@ -399,27 +562,25 @@ def run_local_cli(argv: list[str] | None = None) -> int:
     if snap_dir:
         snap_dir.mkdir(parents=True, exist_ok=True)
 
-    outputs: list[dict[str, Any]] = []
+    prev_map: dict[str, dict[str, Any] | None] = {}
+    snap_files: dict[str, Path] = {}
     for u in args.urls:
         domain_guess = re.sub(r"^https?://", "", u.strip()).split("/")[0]
         snap_file = (snap_dir / f"{_safe_kv_key('local', domain_guess)}.json") if snap_dir else None
-        prev = json.loads(snap_file.read_text(encoding="utf-8")) if (snap_file and snap_file.is_file()) else None
-        res = audit_single_url(u, previous_snapshot=prev)
+        if snap_file:
+            snap_files[u] = snap_file
+            prev_map[u] = json.loads(snap_file.read_text(encoding="utf-8")) if snap_file.is_file() else None
+        else:
+            prev_map[u] = None
+
+    outputs = audit_urls_concurrent(list(args.urls), previous_snapshots=prev_map)
+    for u, res in zip(args.urls, outputs):
+        snap_file = snap_files.get(u)
         if snap_file and res.get("status") == "audited":
             snap_file.write_text(
-                json.dumps(
-                    {
-                        "checked_at": res["checked_at"],
-                        "http_status": res["http_status"],
-                        "ai_bots_allowed": res["ai_bots_allowed"],
-                        "llms_txt_present": bool((res.get("llms_txt") or {}).get("present")),
-                        "noai_directive_active": res["noai_directive_active"],
-                    },
-                    indent=2,
-                ),
+                json.dumps(_snapshot_payload(res), indent=2),
                 encoding="utf-8",
             )
-        outputs.append(res)
 
     print(json.dumps(outputs, ensure_ascii=False, indent=2))
     return 0

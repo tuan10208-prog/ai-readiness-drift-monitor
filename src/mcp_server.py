@@ -17,7 +17,7 @@ from .engine import HttpFetcher, audit_single_url, default_http_fetcher
 MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "audit_ai_readiness",
-        "description": "Audit a URL/domain for AI crawler access (GPTBot, ClaudeBot, PerplexityBot, Google-Extended), llms.txt spec validity, noai directives, and extract clean LLM-ready Markdown.",
+        "description": "Audit a URL/domain for 20 AI crawlers (GPTBot, ClaudeBot, Claude-SearchBot, PerplexityBot, Meta-ExternalAgent, Amazonbot, Bytespider, Google-Extended), llms.txt / .well-known/llms.txt spec validity, Accept: text/markdown support, noai directives, and extract clean LLM-ready Markdown (<=6000 chars).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -45,7 +45,7 @@ def handle_mcp_request(req: dict[str, Any], fetcher: HttpFetcher = default_http_
             "result": {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "ai-readiness-drift-monitor", "version": "1.0.0"},
+                "serverInfo": {"name": "ai-readiness-drift-monitor", "version": "1.2.0"},
             },
         }
 

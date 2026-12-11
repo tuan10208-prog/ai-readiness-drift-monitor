@@ -15,7 +15,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.apify.com/v2/acts/YOUR_USERNAME~ai-readiness-drift-monitor/run-sync-get-dataset-items",
+        "url": "https://api.apify.com/v2/acts/aurelia-labs~ai-readiness-drift-monitor/run-sync-get-dataset-items",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [{ "name": "Authorization", "value": "Bearer {{$env.APIFY_API_TOKEN}}" }]

@@ -2,8 +2,8 @@
   "actorSpecification": 1,
   "name": "ai-readiness-drift-monitor",
   "title": "AI-Readiness Drift Monitor, Markdown & llms.txt (MCP/n8n)",
-  "description": "Batch & scheduled AI crawler readiness monitor (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, Google-Extended), weekly drift/diff detector, clean LLM Markdown extractor, and deploy-ready llms.txt generator. Pure HTTP (256MB RAM), zero browser overhead.",
-  "version": "1.0",
+  "description": "GEO Audit, AEO & SEO technical audit for 20 AI crawlers (GPTBot, Claude-SearchBot, PerplexityBot, Meta-ExternalAgent). Pure-HTTP 256MB monitor with singleflight cache, Accept: text/markdown & llms.txt checks, SSRF IP-pinning & KV outputs (LLMS_TXT, LLMS_FULL_TXT, AGENCY_GEO_REPORT.md).",
+  "version": "1.2",
   "buildTag": "latest",
   "defaultRunOptions": {
     "build": "latest",

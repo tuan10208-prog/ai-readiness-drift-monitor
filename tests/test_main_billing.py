@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from decimal import Decimal
+import json
 from pathlib import Path
 import sys
 import types
@@ -243,7 +244,7 @@ class MainBillingHonestyTests(unittest.TestCase):
             asyncio.run(run_apify_actor())
 
         self.assertEqual([item["url"] for item in actor_b.pushed], alpha_pages)
-        self.assertEqual(audited_b, alpha_pages)  # beta/gamma never audited: no budget for their charge
+        self.assertEqual(sorted(audited_b), sorted(alpha_pages))  # beta/gamma never audited: no budget for their charge
         self.assertEqual(actor_b.charges, [("domain_audited", 1)])
     def test_competitor_urls_charge_n_times_for_n_unique_domains(self) -> None:
         fake_actor = _FakeActor(
@@ -470,6 +471,44 @@ class MainBillingHonestyTests(unittest.TestCase):
 
         self.assertEqual(minimal.charges, [("domain_audited", 1)])
         self.assertEqual(len(minimal.pushed), 15)
+
+    def test_kv_outputs_written_only_for_billed_items_and_schemas_valid(self) -> None:
+        actor = _FakeActor(
+            {"urls": ["https://alpha.dev", "https://beta.dev"]},
+            charge_handler=lambda e, c, idx: _FakeChargeResult(
+                charged_count=1 if idx == 1 else 0,
+                event_charge_limit_reached=(idx >= 2),
+            ),
+            pricing_info=_FakePricingInfo("PAY_PER_EVENT", True, {"domain_audited": Decimal("0.01")}),
+        )
+        with (
+            patch.dict(sys.modules, {"apify": types.SimpleNamespace(Actor=actor)}),
+            patch("src.main.audit_single_url", side_effect=lambda u, **kw: _make_audit_result(u)),
+        ):
+            asyncio.run(run_apify_actor())
+
+        self.assertIn("LLMS_TXT", actor.kvs.store)
+        self.assertIn("LLMS_FULL_TXT", actor.kvs.store)
+        self.assertIn("AGENCY_GEO_REPORT.md", actor.kvs.store)
+        llms_txt = str(actor.kvs.store["LLMS_TXT"])
+        llms_full = str(actor.kvs.store["LLMS_FULL_TXT"])
+        report = str(actor.kvs.store["AGENCY_GEO_REPORT.md"])
+        self.assertIn("alpha.dev", llms_txt)
+        self.assertNotIn("beta.dev", llms_txt)
+        self.assertNotIn("beta.dev", llms_full)
+        self.assertNotIn("beta.dev", report)
+        self.assertLessEqual(len(llms_full.encode("utf-8")), 1_500_000)
+
+        actor_meta = json.loads((ROOT / ".actor" / "actor.json").read_text(encoding="utf-8"))
+        self.assertLessEqual(len(actor_meta["title"]), 63)
+        self.assertEqual(actor_meta["version"], "1.2")
+        self.assertEqual(actor_meta["output"], "./output_schema.json")
+
+        out_schema = json.loads((ROOT / ".actor" / "output_schema.json").read_text(encoding="utf-8"))
+        props = out_schema["properties"]
+        self.assertEqual(props["llmsTxt"]["template"], "{{links.apiDefaultKeyValueStoreUrl}}/records/LLMS_TXT")
+        self.assertEqual(props["llmsFullTxt"]["template"], "{{links.apiDefaultKeyValueStoreUrl}}/records/LLMS_FULL_TXT")
+        self.assertEqual(props["agencyGeoReport"]["template"], "{{links.apiDefaultKeyValueStoreUrl}}/records/AGENCY_GEO_REPORT.md")
 
 
 if __name__ == "__main__":

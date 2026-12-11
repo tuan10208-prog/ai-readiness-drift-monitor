@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-readiness-drift-monitor"
-version = "1.1.0"
-description = "Audit GPTBot, ClaudeBot, PerplexityBot & OAI-SearchBot access, detect weekly AI crawler drift, extract clean LLM Markdown, and generate llms.txt (Stdio MCP Server + CLI + Apify Cloud Actor)."
+version = "1.2.0"
+description = "Audit 20 AI crawlers (GPTBot, ClaudeBot, Claude-SearchBot, PerplexityBot, Meta-ExternalAgent, Amazonbot, Bytespider...), Accept: text/markdown & llms.txt, detect weekly AI drift, extract clean LLM Markdown, and generate Agency GEO reports (Stdio MCP Server + CLI + Apify Cloud Actor)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}

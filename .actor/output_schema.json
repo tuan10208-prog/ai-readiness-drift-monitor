@@ -1,13 +1,31 @@
 {
   "actorOutputSchemaVersion": 1,
   "title": "AI-Readiness Drift Monitor Output",
-  "description": "Structured AI crawler readiness reports, weekly drift alerts, clean LLM Markdown, and generated llms.txt drafts.",
+  "description": "Structured AI crawler readiness reports (20 bots), weekly drift alerts, clean LLM Markdown, llms.txt / llms-full.txt exports, and Agency GEO report.",
   "properties": {
     "results": {
       "type": "string",
       "title": "AI-Readiness Audit Dataset",
-      "description": "Default dataset containing per-domain AI crawler permissions (GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot, Google-Extended), weekly drift diff, clean Markdown, and deploy-ready llms.txt.",
+      "description": "Default dataset containing per-page AI crawler permissions (20 bots), Accept: text/markdown support, weekly drift diff, clean Markdown (<=6000 chars), and generated llms.txt.",
       "template": "{{links.apiDefaultDatasetUrl}}/items"
+    },
+    "llmsTxt": {
+      "type": "string",
+      "title": "Generated llms.txt",
+      "description": "Deploy-ready llms.txt summary index synthesized from audited pages.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/LLMS_TXT"
+    },
+    "llmsFullTxt": {
+      "type": "string",
+      "title": "Generated llms-full.txt (<=1.5MB)",
+      "description": "Concatenated clean LLM Markdown corpus across audited pages, safely capped at 1.5MB.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/LLMS_FULL_TXT"
+    },
+    "agencyGeoReport": {
+      "type": "string",
+      "title": "Agency GEO Readiness Report (Markdown)",
+      "description": "Executive GEO & AI-Readiness scorecard across domains, 20 AI crawlers, llms.txt, Accept: text/markdown negotiation, and drift alerts.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/AGENCY_GEO_REPORT.md"
     }
   }
 }
