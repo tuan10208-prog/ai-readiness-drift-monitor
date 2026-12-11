@@ -3,7 +3,7 @@
 [![Apify Store Actor](https://img.shields.io/badge/Apify_Store-aurelia--labs%2Fai--readiness--drift--monitor-00C853)](https://apify.com/aurelia-labs/ai-readiness-drift-monitor)
 [![Apify Remote MCP](https://img.shields.io/badge/Apify_MCP-mcp.apify.com-00A8E8)](https://mcp.apify.com/?tools=actors,docs,aurelia-labs/ai-readiness-drift-monitor)
 [![Local MCP Stdio](https://img.shields.io/badge/MCP-JSON--RPC_2.0_Stdio-7C3AED)](https://github.com/tuan10208-prog/ai-readiness-drift-monitor)
-[![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.tuan10208--prog%2Fai--readiness--drift--monitor-10B981)](https://registry.modelcontextprotocol.io/v0.1/servers?search=ai-readiness-drift-monitor)
+[![MCP Registry Manifest](https://img.shields.io/badge/MCP_Manifest-server.json_v1.2.0-10B981)](https://github.com/tuan10208-prog/ai-readiness-drift-monitor/blob/main/server.json)
 
 Run an automated **GEO Audit (Generative Engine Optimization)**, **AEO (Answer Engine Optimization)**, and **SEO technical audit** to catch silent `robots.txt` or `X-Robots-Tag` regressions blocking **20 major 2026 AI crawlers** (**GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User, Meta-ExternalAgent, Meta-ExternalFetcher, Amazonbot, Bytespider, Google-Extended, DuckAssistBot, MistralAI-User, cohere-ai, YouBot, AI2Bot, CCBot, Applebot-Extended**). Audit full `/sitemap.xml` trees (up to 200 pages/run), probe `Accept: text/markdown` & `/.well-known/llms.txt`, extract **exact raw-HTML Markdown seen by non-JS AI crawlers**, and export ready-to-deploy `LLMS_TXT`, `LLMS_FULL_TXT` (`<=1.5MB`), and `AGENCY_GEO_REPORT.md` artifacts in a **256MB pure-HTTP** footprint (8–15x cheaper than headless browser scrapers).
 
