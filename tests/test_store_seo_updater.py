@@ -234,6 +234,55 @@ class StoreSeoUpdaterTests(unittest.TestCase):
             },
         )
 
+    def test_actor_json_store_seo_categories_and_batch_only_invariants(self) -> None:
+        raw_bytes = (ROOT / ".actor" / "actor.json").read_bytes()
+        self.assertFalse(raw_bytes.startswith(b"\xef\xbb\xbf"), "actor.json must not have UTF-8 BOM")
+        actor_json = json.loads(raw_bytes.decode("utf-8"))
+
+        self.assertEqual(actor_json["title"], "SEO, GEO & AI-Readiness Audit Scraper | llms.txt & MCP")
+        self.assertEqual(len(actor_json["title"]), 54)
+        self.assertEqual(actor_json["categories"], ["SEO_TOOLS", "MARKETING", "AI"])
+        self.assertIs(actor_json["usesStandbyMode"], False)
+        self.assertFalse((ROOT / ".actor" / "standby_policy.json").exists())
+        self.assertFalse((ROOT / ".actor" / "pay_per_event.json").exists())
+
+        seo_title = actor_json["seoTitle"]
+        seo_desc = actor_json["seoDescription"]
+        self.assertEqual(seo_title, actor_json["title"])
+        self.assertLessEqual(len(seo_title), 60)
+        self.assertLessEqual(len(seo_desc), 158)
+        payload = build_store_seo_payload(
+            seo_title=seo_title,
+            seo_description=seo_desc,
+            description=actor_json["description"],
+        )
+        self.assertEqual(payload["seoTitle"], seo_title)
+        self.assertEqual(payload["seoDescription"], seo_desc)
+
+    def test_requirements_pin_apify_v4_3_series(self) -> None:
+        raw_bytes = (ROOT / "requirements.txt").read_bytes()
+        self.assertFalse(raw_bytes.startswith(b"\xef\xbb\xbf"), "requirements.txt must not have UTF-8 BOM")
+        lines = [line.strip() for line in raw_bytes.decode("utf-8").splitlines() if line.strip() and not line.strip().startswith("#")]
+        self.assertIn("apify>=4.3.0,<5", lines)
+
+    def test_readme_icon_raw_url_and_icon_png_valid(self) -> None:
+        import struct
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        expected_icon_url = "https://raw.githubusercontent.com/tuan10208-prog/ai-readiness-drift-monitor/main/assets/icon.png"
+        self.assertIn(expected_icon_url, readme)
+        self.assertNotIn("](./", readme)
+
+        icon_path = ROOT / "assets" / "icon.png"
+        self.assertTrue(icon_path.is_file(), "assets/icon.png must exist")
+        icon_bytes = icon_path.read_bytes()
+        self.assertTrue(icon_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertGreater(len(icon_bytes), 24)
+        self.assertEqual(icon_bytes[12:16], b"IHDR")
+        width, height = struct.unpack(">II", icon_bytes[16:24])
+        self.assertGreaterEqual(width, 64)
+        self.assertGreaterEqual(height, 64)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,16 @@
 {
   "actorSpecification": 1,
   "name": "ai-readiness-drift-monitor",
-  "title": "AI-Readiness Drift Monitor, Markdown & llms.txt (MCP/n8n)",
+  "title": "SEO, GEO & AI-Readiness Audit Scraper | llms.txt & MCP",
+  "seoTitle": "SEO, GEO & AI-Readiness Audit Scraper | llms.txt & MCP",
+  "seoDescription": "SEO, GEO & AI-Readiness Audit Scraper: AEO & SEO technical audit for 20 AI crawlers, Accept: text/markdown, GEO audit & llms.txt in 256MB HTTP.",
   "description": "GEO Audit, AEO & SEO technical audit for 20 AI crawlers (GPTBot, Claude-SearchBot, PerplexityBot, Meta-ExternalAgent). Pure-HTTP 256MB monitor with singleflight cache, Accept: text/markdown & llms.txt checks, SSRF IP-pinning & KV outputs (LLMS_TXT, LLMS_FULL_TXT, AGENCY_GEO_REPORT.md).",
+  "categories": [
+    "SEO_TOOLS",
+    "MARKETING",
+    "AI"
+  ],
+  "usesStandbyMode": false,
   "version": "1.2",
   "buildTag": "latest",
   "defaultRunOptions": {

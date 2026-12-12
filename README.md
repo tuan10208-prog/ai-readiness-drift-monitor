@@ -1,4 +1,6 @@
-# AI-Readiness Drift Monitor — GEO Audit, AEO, SEO Technical Audit & `llms.txt` Engine (Apify Cloud + MCP + n8n)
+![SEO, GEO & AI-Readiness Audit Scraper](https://raw.githubusercontent.com/tuan10208-prog/ai-readiness-drift-monitor/main/assets/icon.png)
+
+# SEO, GEO & AI-Readiness Audit Scraper | `llms.txt` & MCP (`ai-readiness-drift-monitor`)
 
 [![Apify Store Actor](https://img.shields.io/badge/Apify_Store-aurelia--labs%2Fai--readiness--drift--monitor-00C853)](https://apify.com/aurelia-labs/ai-readiness-drift-monitor)
 [![Apify Remote MCP](https://img.shields.io/badge/Apify_MCP-mcp.apify.com-00A8E8)](https://mcp.apify.com/?tools=actors,docs,aurelia-labs/ai-readiness-drift-monitor)
