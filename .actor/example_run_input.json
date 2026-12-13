@@ -1,0 +1,11 @@
+{
+  "urls": [
+    "https://stripe.com"
+  ],
+  "competitorUrls": [
+    "https://developers.cloudflare.com",
+    "https://vercel.com",
+    "https://supabase.com",
+    "https://mintlify.com"
+  ]
+}
