@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic local unit tests ($0 cloud credits) for AI-Readiness Drift Monitor v1.2.0 & MCP Server."""
+"""Deterministic local unit tests ($0 cloud credits) for AI-Readiness Drift Monitor v1.3.0 & MCP Server."""
 
 from __future__ import annotations
 
@@ -244,8 +244,21 @@ class AiReadinessMonitorTests(unittest.TestCase):
         init_resp = handle_mcp_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"}, fetcher=fake_fetch)
         self.assertIsNotNone(init_resp)
         assert init_resp is not None
+        self.assertEqual(init_resp["result"]["protocolVersion"], "2024-11-05")
         self.assertEqual(init_resp["result"]["serverInfo"]["name"], "ai-readiness-drift-monitor")
-        self.assertEqual(init_resp["result"]["serverInfo"]["version"], "1.2.0")
+        self.assertEqual(init_resp["result"]["serverInfo"]["version"], "1.3.0")
+
+        init_v25 = handle_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "capabilities": {}},
+            },
+            fetcher=fake_fetch,
+        )
+        assert init_v25 is not None
+        self.assertEqual(init_v25["result"]["protocolVersion"], "2025-03-26")
 
         list_resp = handle_mcp_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, fetcher=fake_fetch)
         assert list_resp is not None
@@ -265,6 +278,40 @@ class AiReadinessMonitorTests(unittest.TestCase):
         self.assertEqual(payload["status"], "audited")
         self.assertEqual(payload["raw_html_metadata"]["title"], "MCP Test")
         self.assertEqual(len(payload["ai_bots_allowed"]), 20)
+        self.assertEqual(payload["items_count"], 1)
+        self.assertEqual(len(payload["results"]), 1)
+
+        multi_resp = handle_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "audit_ai_readiness",
+                    "arguments": {"urls": ["https://mcp.example/a", "https://mcp.example/b", "https://other.example/c"]},
+                },
+            },
+            fetcher=fake_fetch,
+        )
+        assert multi_resp is not None
+        multi_payload = json.loads(multi_resp["result"]["content"][0]["text"])
+        self.assertEqual(multi_payload["items_count"], 3)
+        self.assertEqual(len(multi_payload["results"]), 3)
+
+        over_cap = handle_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "audit_ai_readiness",
+                    "arguments": {"urls": ["https://a.com", "https://b.com", "https://c.com", "https://d.com"]},
+                },
+            },
+            fetcher=fake_fetch,
+        )
+        assert over_cap is not None
+        self.assertEqual(over_cap["error"]["code"], -32602)
 
     def test_ssrf_is_global_blocks_private_cgnat_multicast_ipv6_and_rebind(self) -> None:
         bad_urls = (

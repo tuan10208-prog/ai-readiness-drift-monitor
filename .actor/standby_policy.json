@@ -1,0 +1,18 @@
+{
+  "isEnabled": true,
+  "tenancy": "MULTI_TENANT",
+  "memoryMbytes": 256,
+  "idleTimeoutSecs": 30,
+  "desiredRequestsPerActorRun": 2,
+  "maxRequestsPerActorRun": 4,
+  "disableStandbyFieldsOverride": true,
+  "shouldPassActorInput": false,
+  "smoke_call": {
+    "tool": "audit_ai_readiness",
+    "arguments": {
+      "url": "https://docs.python.org",
+      "generate_llms_txt": false,
+      "include_clean_markdown": false
+    }
+  }
+}

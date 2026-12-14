@@ -15,13 +15,20 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.mcp_server import handle_mcp_request  # noqa: E402
+from src import engine  # noqa: E402
+from src.mcp_server import SERVER_VERSION, handle_mcp_request  # noqa: E402
 
 SCHEMA_2025_12_11_URL = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
 EXPECTED_SERVER_NAME = "io.github.tuan10208-prog/ai-readiness-drift-monitor"
 EXPECTED_REMOTE_URL = "https://mcp.apify.com?tools=aurelia-labs/ai-readiness-drift-monitor"
 EXPECTED_WEBSITE_URL = "https://apify.com/aurelia-labs/ai-readiness-drift-monitor"
 EXPECTED_REPO_URL = "https://github.com/tuan10208-prog/ai-readiness-drift-monitor"
+EXPECTED_ICON_URL = "https://raw.githubusercontent.com/tuan10208-prog/ai-readiness-drift-monitor/main/assets/icon.png"
+EXPECTED_MCPB_URL = (
+    "https://github.com/tuan10208-prog/ai-readiness-drift-monitor/releases/download/"
+    "v1.3.0/ai-readiness-drift-monitor.mcpb"
+)
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_SUBMISSION_BYTES = 128 * 1024
 MAX_STRING_BYTES = 4096
 
@@ -98,6 +105,41 @@ def validate_server_manifest(data: dict[str, object]) -> list[str]:
     remotes = data.get("remotes")
     if not packages and not remotes and not website_url:
         errors.append("must provide at least one package, remote, or websiteUrl")
+
+    icons = data.get("icons")
+    if icons is not None:
+        if not isinstance(icons, list):
+            errors.append("icons must be a list")
+        else:
+            for idx, icon in enumerate(icons):
+                if not isinstance(icon, dict):
+                    errors.append(f"icons[{idx}] must be an object")
+                    continue
+                src = icon.get("src")
+                if not isinstance(src, str) or not src.startswith("https://"):
+                    errors.append(f"icons[{idx}].src must be an HTTPS URL: {src!r}")
+
+    if packages is not None:
+        if not isinstance(packages, list):
+            errors.append("packages must be a list")
+        else:
+            for idx, pkg in enumerate(packages):
+                if not isinstance(pkg, dict):
+                    errors.append(f"packages[{idx}] must be an object")
+                    continue
+                reg_type = pkg.get("registryType")
+                ident = pkg.get("identifier")
+                if reg_type == "mcpb":
+                    if not isinstance(ident, str) or "mcp" not in ident.lower() or not ident.startswith("https://"):
+                        errors.append(f"packages[{idx}].identifier must be HTTPS URL containing 'mcp': {ident!r}")
+                    sha = pkg.get("fileSha256")
+                    if not isinstance(sha, str) or not SHA256_RE.match(sha):
+                        errors.append(f"packages[{idx}].fileSha256 must be 64 lowercase hex chars: {sha!r}")
+                    if "registryBaseUrl" in pkg:
+                        errors.append(f"packages[{idx}] must not declare registryBaseUrl for mcpb")
+                transport = pkg.get("transport")
+                if not isinstance(transport, dict) or transport.get("type") not in ("stdio", "streamable-http", "sse"):
+                    errors.append(f"packages[{idx}].transport invalid: {transport!r}")
 
     if remotes is not None:
         if not isinstance(remotes, list):
@@ -178,6 +220,22 @@ class McpRegistryManifestTests(unittest.TestCase):
         self.assertLessEqual(len(data["description"]), 100)
 
         self.assertEqual(
+            data["icons"],
+            [{"src": EXPECTED_ICON_URL, "mimeType": "image/png", "sizes": ["512x512"]}],
+        )
+        self.assertEqual(len(data["packages"]), 1)
+        pkg = data["packages"][0]
+        self.assertEqual(pkg["registryType"], "mcpb")
+        self.assertEqual(pkg["identifier"], EXPECTED_MCPB_URL)
+        self.assertEqual(pkg["transport"], {"type": "stdio"})
+        self.assertRegex(pkg["fileSha256"], SHA256_RE)
+
+        from scripts.build_mcpb import build_mcpb
+
+        built = build_mcpb(project_root=ROOT)
+        self.assertEqual(pkg["fileSha256"], built["sha256"])
+
+        self.assertEqual(
             data["remotes"],
             [{"type": "streamable-http", "url": EXPECTED_REMOTE_URL}],
         )
@@ -194,8 +252,12 @@ class McpRegistryManifestTests(unittest.TestCase):
         assert init_resp is not None
         mcp_version = init_resp["result"]["serverInfo"]["version"]
 
+        self.assertEqual(server_json["version"], "1.3.0")
         self.assertEqual(server_json["version"], pyproject["project"]["version"])
         self.assertEqual(server_json["version"], mcp_version)
+        self.assertEqual(server_json["version"], SERVER_VERSION)
+        self.assertEqual(server_json["version"], engine.__version__)
+        self.assertEqual(actor_json["version"], "1.3")
         self.assertIn(f"aurelia-labs/{actor_json['name']}", server_json["remotes"][0]["url"])
         self.assertIn(EXPECTED_SERVER_NAME, readme)
 

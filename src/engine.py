@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Pure-HTTP (256MB RAM) AI-Readiness Drift Monitor, Clean LLM Markdown & llms.txt Engine (v1.2.0).
+r"""Pure-HTTP (256MB RAM) AI-Readiness Drift Monitor, Clean LLM Markdown & llms.txt Engine (v1.3.0).
 
 Designed per AURELIA War-Room Audit Specification:
 - Zero Playwright/Chromium overhead (~78% Pay-Per-Event net margin at 256MB RAM).
@@ -42,7 +42,7 @@ try:
 except Exception:
     _SSL_CTX = ssl.create_default_context()
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 MAX_CLEAN_MARKDOWN_CHARS = 6000
 MAX_LLMS_FULL_BYTES = 1_500_000
@@ -545,6 +545,12 @@ class HostBootstrapCache:
         with self._lock:
             return dict(self._fetch_counts)
 
+    def clear(self) -> None:
+        """Release all cached origin bootstrap entries immediately."""
+        with self._lock:
+            self._cache.clear()
+            self._inflight.clear()
+
     def get_robots(self, origin: str, fetcher: HttpFetcher) -> dict[str, Any]:
         """Fetch and parse `{origin}/robots.txt` at most once per origin."""
         norm_origin = origin.rstrip("/").lower()
@@ -681,8 +687,12 @@ class HostConcurrencyLimiter:
         self._semaphores: dict[str, threading.Semaphore] = {}
 
     def semaphore_for(self, url_or_host: str) -> threading.Semaphore:
-        parsed = urllib.parse.urlparse(_normalize_url(url_or_host))
-        host_key = (parsed.netloc or parsed.hostname or url_or_host).strip().lower()
+        norm = _normalize_url(url_or_host)
+        try:
+            parsed = urllib.parse.urlparse(norm)
+            host_key = (parsed.netloc or parsed.hostname or url_or_host).strip().lower()
+        except ValueError:
+            host_key = norm.strip().lower() or "<invalid>"
         with self._lock:
             sem = self._semaphores.get(host_key)
             if sem is None:
@@ -1220,6 +1230,60 @@ def _parse_native_markdown(
     return title, meta_description, canonical_url, headings, links, meta_robots, full_clean_md
 
 
+_MULTI_TENANT_SUFFIXES: tuple[str, ...] = (
+    "github.io",
+    "gitlab.io",
+    "bitbucket.io",
+    "vercel.app",
+    "netlify.app",
+    "pages.dev",
+    "herokuapp.com",
+    "appspot.com",
+    "cloudfront.net",
+    "azurewebsites.net",
+    "readthedocs.io",
+    "wordpress.com",
+    "blogspot.com",
+    "substack.com",
+    "medium.com",
+    "notion.site",
+    "myshopify.com",
+    "wixsite.com",
+    "webflow.io",
+    "squarespace.com",
+    "fly.dev",
+    "render.com",
+    "railway.app",
+    "workers.dev",
+    "pythonanywhere.com",
+    "s3.amazonaws.com",
+)
+
+_CCTLD_SECOND_LEVEL_LABELS: frozenset[str] = frozenset(
+    {
+        "ac",
+        "biz",
+        "co",
+        "com",
+        "edu",
+        "go",
+        "gov",
+        "gr",
+        "id",
+        "info",
+        "lg",
+        "me",
+        "mil",
+        "ne",
+        "net",
+        "nic",
+        "or",
+        "org",
+        "sch",
+    }
+)
+
+
 def _normalize_url(raw_url: str) -> str:
     u = raw_url.strip()
     # Preserve explicit scheme:// or known scheme: URLs while still allowing host:port shorthand.
@@ -1228,6 +1292,44 @@ def _normalize_url(raw_url: str) -> str:
     ):
         u = "https://" + u
     return u
+
+
+def extract_registrable_domain(raw_url: str) -> str:
+    """Extract registrable domain (or scheme://netloc origin for IPs/single-label hosts)."""
+    normalized = _normalize_url(raw_url)
+    try:
+        parsed = urllib.parse.urlparse(normalized)
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+    except ValueError:
+        return normalized
+    if not host:
+        return normalized
+    try:
+        ipaddress.ip_address(host)
+        is_ip = True
+    except ValueError:
+        is_ip = False
+    if is_ip or "." not in host:
+        scheme = parsed.scheme.lower() or "https"
+        netloc = parsed.netloc.lower() or host
+        return f"{scheme}://{netloc}"
+
+    if host.startswith("www.") and len(host) > 4:
+        host = host[4:]
+
+    for suffix in _MULTI_TENANT_SUFFIXES:
+        if host.endswith(f".{suffix}"):
+            suffix_parts = suffix.split(".")
+            host_parts = [p for p in host.split(".") if p]
+            if len(host_parts) > len(suffix_parts):
+                return ".".join(host_parts[-(len(suffix_parts) + 1) :])
+
+    parts = [p for p in host.split(".") if p]
+    if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in _CCTLD_SECOND_LEVEL_LABELS:
+        return ".".join(parts[-3:])
+    if len(parts) >= 2:
+        return ".".join(parts[-2:])
+    return host
 
 
 def _detect_waf_or_captcha(status: int, headers: dict[str, str], body: str) -> bool:
@@ -1434,20 +1536,24 @@ def audit_single_url(
 ) -> dict[str, Any]:
     """Run deterministic 256MB pure-HTTP AI-Readiness audit on a single URL."""
     url = _normalize_url(raw_url)
-    parsed = urllib.parse.urlparse(url)
     checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        parsed = urllib.parse.urlparse(url)
+        netloc = parsed.netloc
+        host_low = (parsed.hostname or "").strip().lower()
+    except ValueError as exc:
+        return _ssrf_blocked_result(url, "", checked_at, f"Invalid URL: {exc}")
 
     if parsed.scheme not in ("http", "https"):
-        return _ssrf_blocked_result(url, parsed.netloc, checked_at, f"Disallowed scheme: {parsed.scheme}")
+        return _ssrf_blocked_result(url, netloc, checked_at, f"Disallowed scheme: {parsed.scheme}")
     if parsed.username is not None or parsed.password is not None:
-        return _ssrf_blocked_result(url, parsed.netloc, checked_at, "Blocked URL containing embedded credentials")
+        return _ssrf_blocked_result(url, netloc, checked_at, "Blocked URL containing embedded credentials")
 
-    host_low = (parsed.hostname or "").strip().lower()
     lexical_err = _is_blocked_host_lexical(host_low)
     if lexical_err:
-        return _ssrf_blocked_result(url, parsed.netloc, checked_at, lexical_err)
+        return _ssrf_blocked_result(url, netloc, checked_at, lexical_err)
 
-    origin = f"{parsed.scheme}://{parsed.netloc}"
+    origin = f"{parsed.scheme}://{netloc}"
     cache = host_cache or HostBootstrapCache()
 
     # 1. Singleflight per-origin robots.txt

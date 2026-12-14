@@ -501,7 +501,7 @@ class MainBillingHonestyTests(unittest.TestCase):
 
         actor_meta = json.loads((ROOT / ".actor" / "actor.json").read_text(encoding="utf-8"))
         self.assertLessEqual(len(actor_meta["title"]), 63)
-        self.assertEqual(actor_meta["version"], "1.2")
+        self.assertEqual(actor_meta["version"], "1.3")
         self.assertEqual(actor_meta["output"], "./output_schema.json")
 
         out_schema = json.loads((ROOT / ".actor" / "output_schema.json").read_text(encoding="utf-8"))

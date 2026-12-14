@@ -234,17 +234,43 @@ class StoreSeoUpdaterTests(unittest.TestCase):
             },
         )
 
-    def test_actor_json_store_seo_categories_and_batch_only_invariants(self) -> None:
+    def test_actor_json_store_seo_categories_and_standby_invariants(self) -> None:
         raw_bytes = (ROOT / ".actor" / "actor.json").read_bytes()
         self.assertFalse(raw_bytes.startswith(b"\xef\xbb\xbf"), "actor.json must not have UTF-8 BOM")
         actor_json = json.loads(raw_bytes.decode("utf-8"))
 
+        self.assertEqual(actor_json["name"], "ai-readiness-drift-monitor")
         self.assertEqual(actor_json["title"], "SEO, GEO & AI-Readiness Audit Scraper | llms.txt & MCP")
         self.assertEqual(len(actor_json["title"]), 54)
-        self.assertEqual(actor_json["categories"], ["SEO_TOOLS", "MARKETING", "AI"])
-        self.assertIs(actor_json["usesStandbyMode"], False)
-        self.assertFalse((ROOT / ".actor" / "standby_policy.json").exists())
+        self.assertEqual(actor_json["categories"], ["SEO_TOOLS", "AI", "MCP_SERVERS"])
+        self.assertIs(actor_json["usesStandbyMode"], True)
+        self.assertEqual(actor_json["webServerMcpPath"], "/mcp")
+        self.assertEqual(actor_json["version"], "1.3")
+        self.assertEqual(actor_json["defaultRunOptions"]["memoryMbytes"], 256)
+
+        policy_path = ROOT / ".actor" / "standby_policy.json"
+        self.assertTrue(policy_path.is_file(), ".actor/standby_policy.json must exist")
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        self.assertIs(policy["isEnabled"], True)
+        self.assertEqual(policy["tenancy"], "MULTI_TENANT")
+        self.assertEqual(policy["memoryMbytes"], 256)
+        self.assertEqual(policy["idleTimeoutSecs"], 30)
+        self.assertEqual(policy["desiredRequestsPerActorRun"], 2)
+        self.assertEqual(policy["maxRequestsPerActorRun"], 4)
+        self.assertIs(policy["disableStandbyFieldsOverride"], True)
+        self.assertIs(policy["shouldPassActorInput"], False)
+        self.assertEqual(policy["smoke_call"]["tool"], "audit_ai_readiness")
+        self.assertEqual(
+            policy["smoke_call"]["arguments"],
+            {"url": "https://docs.python.org", "generate_llms_txt": False, "include_clean_markdown": False},
+        )
+
+        # Actor #1 pricingInfos is frozen until 2027-01-10 -> MUST NOT create pay_per_event.json
         self.assertFalse((ROOT / ".actor" / "pay_per_event.json").exists())
+
+        example_input = json.loads((ROOT / ".actor" / "example_run_input.json").read_text(encoding="utf-8"))
+        self.assertEqual(example_input["urls"], ["https://stripe.com"])
+        self.assertEqual(len(example_input["competitorUrls"]), 4)
 
         seo_title = actor_json["seoTitle"]
         seo_desc = actor_json["seoDescription"]
@@ -271,7 +297,9 @@ class StoreSeoUpdaterTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         expected_icon_url = "https://raw.githubusercontent.com/tuan10208-prog/ai-readiness-drift-monitor/main/assets/icon.png"
         self.assertIn(expected_icon_url, readme)
+        self.assertIn("uvx --from git+https://github.com/tuan10208-prog/ai-readiness-drift-monitor ai-readiness-mcp", readme)
         self.assertNotIn("](./", readme)
+        self.assertNotIn("](LICENSE)", readme)
 
         icon_path = ROOT / "assets" / "icon.png"
         self.assertTrue(icon_path.is_file(), "assets/icon.png must exist")
@@ -280,8 +308,8 @@ class StoreSeoUpdaterTests(unittest.TestCase):
         self.assertGreater(len(icon_bytes), 24)
         self.assertEqual(icon_bytes[12:16], b"IHDR")
         width, height = struct.unpack(">II", icon_bytes[16:24])
-        self.assertGreaterEqual(width, 64)
-        self.assertGreaterEqual(height, 64)
+        self.assertEqual(width, 512)
+        self.assertEqual(height, 512)
 
 
 if __name__ == "__main__":
